@@ -12,7 +12,7 @@ GO
 CREATE OR ALTER PROCEDURE sp_registrar_usuario
     @id_rol        INT,
     @nombre        VARCHAR(100),
-    @correo        VARCHAR(150), 
+    @correo        VARCHAR(150),
     @password_hash VARCHAR(255),
     @telefono      VARCHAR(20) = NULL
 AS
@@ -300,56 +300,15 @@ BEGIN
 END
 GO
 
-<<<<<<< HEAD
 
--- Pasa una solicitud aceptada a completada y notifica al cliente
-CREATE OR ALTER PROCEDURE sp_completar_solicitud
-    @id_solicitud INT,
-    @id_empresa   INT
-=======
-USE plataforma_mudanzas;
-GO
 CREATE OR ALTER PROCEDURE dbo.sp_suspender_empresa
     @id_empresa INT,
     @id_admin INT
->>>>>>> origin/develop
 AS
 BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
-<<<<<<< HEAD
-    DECLARE @id_cliente INT,
-            @estado     VARCHAR(15);
-
-    SELECT @id_cliente = s.id_cliente,
-           @estado     = s.estado
-    FROM solicitudes s
-    INNER JOIN proformas p ON p.id_proforma = s.id_proforma
-    WHERE s.id_solicitud = @id_solicitud
-      AND p.id_empresa = @id_empresa;
-
-    IF @id_cliente IS NULL
-    BEGIN
-        THROW 50032, N'La solicitud no existe o no pertenece a la empresa.', 1;
-    END
-
-    IF @estado <> 'aceptada'
-    BEGIN
-        THROW 50033, N'Solo se puede completar una solicitud que esté aceptada.', 1;
-    END
-
-    BEGIN TRY
-        BEGIN TRANSACTION;
-
-        UPDATE solicitudes
-        SET estado = 'completada'
-        WHERE id_solicitud = @id_solicitud;
-
-        INSERT INTO notificaciones (id_usuario, mensaje)
-        VALUES (@id_cliente,
-                CONCAT(N'Tu solicitud #', @id_solicitud, N' fue completada. Ya puedes calificarla.'));
-=======
     DECLARE @id_usuario_empresa INT;
 
     BEGIN TRY
@@ -389,26 +348,76 @@ BEGIN
             @id_usuario_empresa,
             N'Tu empresa fue suspendida por un administrador.'
         );
->>>>>>> origin/develop
 
         COMMIT TRANSACTION;
     END TRY
     BEGIN CATCH
-<<<<<<< HEAD
-        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
-=======
         IF @@TRANCOUNT > 0
             ROLLBACK TRANSACTION;
 
->>>>>>> origin/develop
         THROW;
     END CATCH
 END
 GO
 
-<<<<<<< HEAD
 
--- Activa o desactiva un usuario solo lo puede hacer un administrador activo
+-- ---------------------------------------------------------------
+-- Procedimientos de la entrega final (semana 15)
+-- Nombres y parametros acordados con el equipo.
+-- ---------------------------------------------------------------
+
+
+-- Pasa una solicitud aceptada a completada y notifica al cliente
+CREATE OR ALTER PROCEDURE sp_completar_solicitud
+    @id_solicitud INT,
+    @id_empresa   INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @id_cliente INT,
+            @estado     VARCHAR(15);
+
+    SELECT @id_cliente = s.id_cliente,
+           @estado     = s.estado
+    FROM solicitudes s
+    INNER JOIN proformas p ON p.id_proforma = s.id_proforma
+    WHERE s.id_solicitud = @id_solicitud
+      AND p.id_empresa = @id_empresa;
+
+    IF @id_cliente IS NULL
+    BEGIN
+        THROW 50032, N'La solicitud no existe o no pertenece a la empresa.', 1;
+    END
+
+    IF @estado <> 'aceptada'
+    BEGIN
+        THROW 50033, N'Solo se puede completar una solicitud que esté aceptada.', 1;
+    END
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        UPDATE solicitudes
+        SET estado = 'completada'
+        WHERE id_solicitud = @id_solicitud;
+
+        INSERT INTO notificaciones (id_usuario, mensaje)
+        VALUES (@id_cliente,
+                CONCAT(N'Tu solicitud #', @id_solicitud, N' fue completada. Ya puedes calificarla.'));
+
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END
+GO
+
+
+-- Activa o desactiva un usuario; solo lo puede hacer un administrador activo
 CREATE OR ALTER PROCEDURE sp_cambiar_estado_usuario
     @id_usuario INT,
     @id_admin   INT,
@@ -442,7 +451,7 @@ END
 GO
 
 
--- Oculta o muestra una reseña solo lo puede hacer un administrador activo
+-- Oculta o muestra una reseña; solo lo puede hacer un administrador activo
 CREATE OR ALTER PROCEDURE sp_moderar_resena
     @id_resena INT,
     @id_admin  INT,
@@ -578,5 +587,3 @@ BEGIN
     END CATCH
 END
 GO
-=======
->>>>>>> origin/develop

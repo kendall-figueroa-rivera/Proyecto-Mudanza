@@ -1,4 +1,4 @@
--- Archivo: columnas_revision_y_resenas.sql
+-- Archivo: 01_columnas_revision_y_resenas.sql
 -- Modulo: Base de datos
 -- Responsable: Daniel Gómez Mora
 -- Descripcion: Migracion SOLO PARA BASES CREADAS ANTES de la version actual.

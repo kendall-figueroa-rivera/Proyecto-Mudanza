@@ -1,4 +1,4 @@
--- Archivo: estado_suspendida_empresas.sql
+-- Archivo: 02_estado_suspendida_empresas.sql
 -- Modulo: Base de datos
 -- Responsable: Daniel Gómez Mora
 -- Descripcion: Migracion SOLO PARA BASES CREADAS ANTES de la version actual.
