@@ -101,11 +101,12 @@ class Usuario
         }
     }
 
-    // Busca un usuario por su id junto con el nombre de su rol; retorna null si no existe
+    
+    // Busca un usuario por su id junto con su rol y el estado de su cuenta.
     public function buscarPorId(int $idUsuario): ?array
     {
         $stmt = $this->pdo->prepare(
-            "SELECT u.id_usuario, u.nombre, u.correo, u.telefono, u.fecha_registro,
+            "SELECT u.id_usuario, u.nombre, u.correo, u.telefono, u.fecha_registro, u.activo,
                     r.nombre AS rol
              FROM usuarios u
              INNER JOIN roles r ON r.id_rol = u.id_rol
@@ -115,6 +116,52 @@ class Usuario
         $fila = $stmt->fetch(PDO::FETCH_ASSOC);
 
         return $fila ?: null;
+    }
+
+        // Lista las cuentas con su rol y estado, sin incluir credenciales.
+    public function listarParaAdministracion(): array
+    {
+        return $this->pdo->query(
+            "SELECT u.id_usuario, u.nombre, u.correo, u.telefono, u.fecha_registro,
+                    u.activo, r.nombre AS rol
+             FROM usuarios u
+             INNER JOIN roles r ON r.id_rol = u.id_rol
+             ORDER BY u.fecha_registro DESC, u.id_usuario DESC"
+        )->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    // Desactiva la cuenta y retira su empresa del directorio en una sola transacción.
+    public function desactivarCuenta(int $idUsuario): bool
+    {
+        $this->pdo->beginTransaction();
+
+        try {
+            $stmt = $this->pdo->prepare(
+                "UPDATE usuarios SET activo = 0
+                 WHERE id_usuario = :id AND activo = 1
+                   AND id_rol IN (
+                       SELECT id_rol FROM roles WHERE nombre IN ('cliente', 'empresa')
+                   )"
+            );
+            $stmt->execute([':id' => $idUsuario]);
+            $cambio = $stmt->rowCount() > 0;
+
+            if ($cambio) {
+                $stmt = $this->pdo->prepare(
+                    "UPDATE empresas SET estado = 'inactiva'
+                     WHERE id_usuario = :id AND estado <> 'inactiva'"
+                );
+                $stmt->execute([':id' => $idUsuario]);
+            }
+
+            $this->pdo->commit();
+            return $cambio;
+        } catch (PDOException $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $e;
+        }
     }
 
     // Retorna el hash de la contrasena de un usuario activo, o null si no existe o esta inactivo
