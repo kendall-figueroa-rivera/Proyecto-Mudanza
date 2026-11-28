@@ -286,7 +286,7 @@ GO
 --     Hash generado con password_hash() de PHP (ver README).
 -- ---------------------------------------------------------------
 UPDATE usuarios
-SET password_hash = '$2y$10$JnNIyyqJJ2rLmro1u8Dq5OmF0uNCGkDMwuyGzzt99EFEHS.HE8S6.';
+SET password_hash = '$2y$10$8u9sugtLz35kxWyetXnid.zpJ7qfwYutURTNTy1etYTdFLeKYA2Ti';
 GO
 
 
