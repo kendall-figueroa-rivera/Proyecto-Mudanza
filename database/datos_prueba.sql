@@ -1,4 +1,4 @@
--- Archivo: datos_prueba.sql
+﻿-- Archivo: datos_prueba.sql
 -- Modulo: Base de datos
 -- Responsable: Daniel Gómez Mora
 -- Descripcion: Datos de prueba ficticios para ver la aplicacion llena:
@@ -286,7 +286,7 @@ GO
 --     Hash generado con password_hash() de PHP (ver README).
 -- ---------------------------------------------------------------
 UPDATE usuarios
-SET password_hash = '$2y$10$a04XawUEuRTrRKXVxXjWleJcSorj3OOQaSZWh9/FHx4x.EUODxjZu';
+SET password_hash = '$2y$10$ON.o8Vuu2uBddwhRKP7JBuxRekH5rXDDQ17.yilQ05UBUdwVYekM2';
 GO
 
 
