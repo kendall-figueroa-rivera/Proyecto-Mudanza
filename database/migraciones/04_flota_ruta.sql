@@ -1,5 +1,6 @@
 -- Archivo: migracion_flota_ruta.sql
 -- Modulo: Base de datos - Flota
+-- Responsable:Santiago 
 -- Descripcion: Agrega la columna id_tarifa a flota para indicar la ruta
 --              (tarifa origen -> destino) que realiza cada vehiculo.
 --              Ejecutar una sola vez en bases ya creadas.
