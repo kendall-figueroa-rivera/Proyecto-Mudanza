@@ -1,4 +1,4 @@
--- Archivo: migracion_flota_activo.sql
+--  Archivo: 03_flota_activo.sql
 -- Modulo: Base de datos - Flota
 -- Responsable:Santiago 
 -- Descripcion: Agrega la columna activo a flota para la eliminacion logica

@@ -1,4 +1,4 @@
--- Archivo: migracion_flota_ruta.sql
+-- Archivo: 04_flota_ruta.sql
 -- Modulo: Base de datos - Flota
 -- Responsable:Santiago 
 -- Descripcion: Agrega la columna id_tarifa a flota para indicar la ruta
