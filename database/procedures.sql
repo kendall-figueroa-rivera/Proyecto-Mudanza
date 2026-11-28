@@ -12,7 +12,7 @@ GO
 CREATE OR ALTER PROCEDURE sp_registrar_usuario
     @id_rol        INT,
     @nombre        VARCHAR(100),
-    @correo        VARCHAR(150),
+    @correo        VARCHAR(150), 
     @password_hash VARCHAR(255),
     @telefono      VARCHAR(20) = NULL
 AS
@@ -230,7 +230,8 @@ BEGIN
            ISNULL(CAST(AVG(CAST(calificacion AS DECIMAL(4,2))) AS DECIMAL(3,2)), 0) AS promedio,
            COUNT(*) AS total_resenas
     FROM resenas
-    WHERE id_empresa = @id_empresa;
+    WHERE id_empresa = @id_empresa
+      AND estado = 'visible';
 END
 GO
 
@@ -299,16 +300,25 @@ BEGIN
 END
 GO
 
+<<<<<<< HEAD
 
 -- Pasa una solicitud aceptada a completada y notifica al cliente
 CREATE OR ALTER PROCEDURE sp_completar_solicitud
     @id_solicitud INT,
     @id_empresa   INT
+=======
+USE plataforma_mudanzas;
+GO
+CREATE OR ALTER PROCEDURE dbo.sp_suspender_empresa
+    @id_empresa INT,
+    @id_admin INT
+>>>>>>> origin/develop
 AS
 BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT ON;
 
+<<<<<<< HEAD
     DECLARE @id_cliente INT,
             @estado     VARCHAR(15);
 
@@ -339,16 +349,64 @@ BEGIN
         INSERT INTO notificaciones (id_usuario, mensaje)
         VALUES (@id_cliente,
                 CONCAT(N'Tu solicitud #', @id_solicitud, N' fue completada. Ya puedes calificarla.'));
+=======
+    DECLARE @id_usuario_empresa INT;
+
+    BEGIN TRY
+        IF NOT EXISTS (
+            SELECT 1
+            FROM dbo.usuarios u
+            INNER JOIN dbo.roles r ON r.id_rol = u.id_rol
+            WHERE u.id_usuario = @id_admin
+              AND r.nombre = 'administrador'
+              AND u.activo = 1
+        )
+        BEGIN
+            ;THROW 50054, N'Solo un administrador activo puede suspender empresas.', 1;
+        END
+
+        BEGIN TRANSACTION;
+
+        SELECT @id_usuario_empresa = id_usuario
+        FROM dbo.empresas WITH (UPDLOCK, HOLDLOCK)
+        WHERE id_empresa = @id_empresa
+          AND estado = 'activa';
+
+        IF @id_usuario_empresa IS NULL
+        BEGIN
+            ;THROW 50055, N'La empresa no existe o no está activa.', 1;
+        END
+
+        UPDATE dbo.empresas
+        SET estado = 'suspendida',
+            id_admin_revision = @id_admin,
+            fecha_revision = GETDATE()
+        WHERE id_empresa = @id_empresa
+          AND estado = 'activa';
+
+        INSERT INTO dbo.notificaciones (id_usuario, mensaje)
+        VALUES (
+            @id_usuario_empresa,
+            N'Tu empresa fue suspendida por un administrador.'
+        );
+>>>>>>> origin/develop
 
         COMMIT TRANSACTION;
     END TRY
     BEGIN CATCH
+<<<<<<< HEAD
         IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+=======
+        IF @@TRANCOUNT > 0
+            ROLLBACK TRANSACTION;
+
+>>>>>>> origin/develop
         THROW;
     END CATCH
 END
 GO
 
+<<<<<<< HEAD
 
 -- Activa o desactiva un usuario solo lo puede hacer un administrador activo
 CREATE OR ALTER PROCEDURE sp_cambiar_estado_usuario
@@ -520,3 +578,5 @@ BEGIN
     END CATCH
 END
 GO
+=======
+>>>>>>> origin/develop
