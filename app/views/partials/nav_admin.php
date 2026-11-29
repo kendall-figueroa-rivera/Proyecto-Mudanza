@@ -12,6 +12,7 @@ $paginaActual = $paginaActual ?? '';
 $enlacesNav = [
     'dashboard' => ['../admin/dashboard.php', 'Mi panel'],
     'empresas'  => ['../admin/empresas.php', 'Empresas'],
+    'usuarios'  => ['../admin/usuarios.php', 'Usuarios'],
     'zonas'     => ['../admin/zonas.php', 'Zonas'],
     'mi_cuenta' => ['../auth/mi_cuenta.php', 'Mi cuenta'],
 ];
