@@ -6,6 +6,9 @@
  * Descripcion: Gestiona las empresas y el catalogo de zonas.
  */
 
+require_once __DIR__ . '/../models/Usuario.php';
+require_once __DIR__ . '/../models/Resena.php';
+
 // Escapa texto para imprimirlo de forma segura dentro del HTML
 if (!function_exists('h')) {
     function h($valor): string
@@ -144,6 +147,64 @@ class AdminController
                 'errores' => [$this->mensajeAmigable($e)],
             ];
         }
+    }
+
+        // Lista las cuentas para la gestión administrativa.
+    public function listarUsuarios(): array
+    {
+        return (new Usuario($this->pdo))->listarParaAdministracion();
+    }
+
+    // Desactiva una cuenta de cliente o empresa.
+    public function desactivarUsuario(int $idUsuario): array
+    {
+        try {
+            return $this->resultadoCambio(
+                (new Usuario($this->pdo))->desactivarCuenta($idUsuario),
+                'La cuenta no existe, ya está inactiva o es de administración.'
+            );
+        } catch (PDOException $e) {
+            return ['exito' => false, 'errores' => [$this->mensajeAmigable($e)]];
+        }
+    }
+
+    // Lista las reseñas que el administrador puede moderar.
+    public function listarResenas(): array
+    {
+        return (new Resena($this->pdo))->listarParaModeracion();
+    }
+
+    // Convierte la acción del formulario en un estado válido de la reseña.
+    public function moderarResena(int $idResena, string $accion): array
+    {
+        $estados = [
+            'ocultar' => 'oculta',
+            'mostrar' => 'visible',
+            'eliminar' => 'eliminada',
+        ];
+        $estado = $estados[$accion] ?? null;
+
+        if ($idResena <= 0 || $estado === null) {
+            return ['exito' => false, 'errores' => ['La acción indicada no es válida.']];
+        }
+
+        try {
+            return $this->resultadoCambio(
+                (new Resena($this->pdo))->cambiarEstadoModeracion($idResena, $estado),
+                'La reseña ya cambió de estado o fue eliminada.'
+            );
+        } catch (PDOException $e) {
+            return ['exito' => false, 'errores' => [$this->mensajeAmigable($e)]];
+        }
+    }
+
+    // Devuelve el resultado en el formato que usan los avisos del panel.
+    private function resultadoCambio(bool $cambio, string $error): array
+    {
+        return [
+            'exito' => $cambio,
+            'errores' => $cambio ? [] : [$error],
+        ];
     }
 
     // Lista las zonas ordenadas por provincia, canton y nombre
