@@ -43,14 +43,15 @@ $paginaActual = 'dashboard';
 <main class="container">
   <h1>Hola, <?= $nombreAdmin ?></h1>
   <p class="intro">
-    Desde aquí puedes administrar las empresas y el catálogo de zonas de la plataforma.
+    Desde aquí puedes administrar las empresas, el catálogo de zonas,
+    las cuentas de usuario y las reseñas de la plataforma.
   </p>
 
   <div class="row g-4">
     <div class="col-md-6">
       <section class="panel h-100 d-flex flex-column">
         <h2>Empresas</h2>
-        <p>Revisa las empresas registradas y gestiona su aprobación o suspensión.</p>
+        <p>Revisa las empresas registradas y gestiona su aprobación, suspensión o retiro.</p>
         <a class="btn btn-mostaza mt-auto align-self-start" href="empresas.php">
           Administrar empresas
         </a>
@@ -63,6 +64,26 @@ $paginaActual = 'dashboard';
         <p>Mantén las zonas geográficas con su provincia y cantón.</p>
         <a class="btn btn-mostaza mt-auto align-self-start" href="zonas.php">
           Administrar zonas
+        </a>
+      </section>
+    </div>
+
+    <div class="col-md-6">
+      <section class="panel h-100 d-flex flex-column">
+        <h2>Usuarios</h2>
+        <p>Consulta las cuentas registradas y gestiona su desactivación.</p>
+        <a class="btn btn-mostaza mt-auto align-self-start" href="usuarios.php">
+          Administrar usuarios
+        </a>
+      </section>
+    </div>
+
+    <div class="col-md-6">
+      <section class="panel h-100 d-flex flex-column">
+        <h2>Reseñas</h2>
+        <p>Revisa las valoraciones de los clientes y gestiona su visibilidad.</p>
+        <a class="btn btn-mostaza mt-auto align-self-start" href="resenas.php">
+          Moderar reseñas
         </a>
       </section>
     </div>
