@@ -11,7 +11,7 @@ session_start();
 require_once __DIR__ . '/../../../config/database.php';
 require_once __DIR__ . '/../../controllers/AdminController.php';
 
-AdminController::exigirAdministrador();
+AdminController::exigirAdministrador($pdo);
 
 $nombreAdmin = htmlspecialchars(
     $_SESSION['nombre'] ?? 'Administrador',

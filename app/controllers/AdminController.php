@@ -8,6 +8,7 @@
 
 require_once __DIR__ . '/../models/Usuario.php';
 require_once __DIR__ . '/../models/Resena.php';
+require_once __DIR__ . '/AuthController.php';
 
 // Escapa texto para imprimirlo de forma segura dentro del HTML
 if (!function_exists('h')) {
@@ -27,14 +28,9 @@ class AdminController
     }
 
     // Redirige al login si la persona no tiene una sesion de administrador
-    public static function exigirAdministrador(): int
+        public static function exigirAdministrador(PDO $pdo): int
     {
-        if (!isset($_SESSION['id_usuario']) || ($_SESSION['rol'] ?? '') !== 'administrador') {
-            header('Location: ../auth/login.php');
-            exit;
-        }
-
-        return (int) $_SESSION['id_usuario'];
+        return AuthController::exigirSesion($pdo, '../auth/login.php', 'administrador');
     }
 
     // Genera una vez por sesion el token que protege los formularios POST
@@ -127,7 +123,7 @@ class AdminController
     public function suspenderEmpresa(int $idEmpresa): array
     {
         try {
-            $idAdmin = self::exigirAdministrador();
+            $idAdmin = self::exigirAdministrador($this->pdo);
 
             $stmt = $this->pdo->prepare(
                 "EXEC dbo.sp_suspender_empresa

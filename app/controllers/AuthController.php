@@ -111,14 +111,31 @@ class AuthController
     // --- Sesion, seguridad y avisos (misma convencion que los demas controladores) ---
 
     // Redirige al login si no hay sesion iniciada; retorna el id del usuario
-    public static function exigirSesion(): int
-    {
-        if (!isset($_SESSION['id_usuario'])) {
-            header('Location: login.php');
+        // Comprueba que la cuenta siga activa y tenga acceso al panel solicitado.
+    public static function exigirSesion(
+        PDO $pdo,
+        string $rutaLogin = 'login.php',
+        ?string $rolRequerido = null
+    ): int {
+        $idUsuario = (int) ($_SESSION['id_usuario'] ?? 0);
+        $usuario = $idUsuario > 0 ? (new Usuario($pdo))->buscarPorId($idUsuario) : null;
+
+        if (!$usuario || !(bool) $usuario['activo']) {
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                $_SESSION = [];
+                session_destroy();
+            }
+
+            header('Location: ' . $rutaLogin);
             exit;
         }
 
-        return (int) $_SESSION['id_usuario'];
+        if ($rolRequerido !== null && $usuario['rol'] !== $rolRequerido) {
+            header('Location: ' . $rutaLogin);
+            exit;
+        }
+
+        return $idUsuario;
     }
 
     // Genera (una vez por sesion) el token que protege los formularios POST
