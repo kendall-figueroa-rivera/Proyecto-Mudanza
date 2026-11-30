@@ -207,6 +207,37 @@ class AdminController
         ];
     }
 
+        // Retira la empresa del directorio y registra quién realizó la acción.
+    public function retirarEmpresa(int $idEmpresa, int $idAdmin): array
+    {
+        if ($idEmpresa <= 0) {
+            return ['exito' => false, 'errores' => ['La empresa indicada no es válida.']];
+        }
+
+        try {
+            $stmt = $this->pdo->prepare(
+                "UPDATE empresas
+                 SET estado = 'inactiva',
+                     id_admin_revision = :admin,
+                     fecha_revision = GETDATE()
+                 WHERE id_empresa = :empresa
+                   AND estado <> 'inactiva'"
+            );
+
+            $stmt->execute([
+                ':admin' => $idAdmin,
+                ':empresa' => $idEmpresa,
+            ]);
+
+            return $this->resultadoCambio(
+                $stmt->rowCount() > 0,
+                'La empresa no existe o ya fue retirada.'
+            );
+        } catch (PDOException $e) {
+            return ['exito' => false, 'errores' => [$this->mensajeAmigable($e)]];
+        }
+    }
+
     // Lista las zonas ordenadas por provincia, canton y nombre
     public function listarZonas(): array
     {

@@ -128,11 +128,12 @@ BEGIN
     INNER JOIN empresas e ON e.id_empresa = p.id_empresa
     WHERE p.id_proforma = @id_proforma
       AND p.id_cliente = @id_cliente
-      AND p.estado = 'vigente';
+      AND p.estado = 'vigente'
+      AND e.estado <> 'inactiva';
 
     IF @id_usuario_empresa IS NULL
     BEGIN
-        THROW 50021, N'La proforma no existe, no es del cliente o ya no está vigente.', 1;
+        THROW 50021, N'La proforma no está disponible o la empresa fue retirada.', 1;
     END
 
     BEGIN TRY
