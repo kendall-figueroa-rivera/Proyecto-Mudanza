@@ -17,6 +17,7 @@ $enlacesNav = [
     'resenas' => ['../empresa/resenas.php', 'Reseñas'],
     'flota'  => ['../empresa/flota.php', 'Flota'],
     'tarifas' => ['../empresa/tarifas.php', 'Rutas y tarifas'],
+    'mi_cuenta' => ['../auth/mi_cuenta.php', 'Mi cuenta'],
 ];
 ?>
 <header class="barra">
