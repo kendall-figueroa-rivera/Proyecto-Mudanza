@@ -2,7 +2,7 @@
 /**
  * Vista: calificar.php
  * Modulo: Cliente
- * Responsable: [nombre del integrante]
+ * Responsable: Esteban Montero
  * Descripcion: Calificacion (1 a 5 estrellas) y resena de una mudanza
  *              completada (RF-17, RF-18). Con ?solicitud=N muestra el
  *              formulario; sin parametros lista las mudanzas por calificar y

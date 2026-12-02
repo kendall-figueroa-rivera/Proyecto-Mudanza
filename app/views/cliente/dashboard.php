@@ -2,7 +2,7 @@
 /**
  * Vista: dashboard.php
  * Modulo: Cliente
- * Responsable: [nombre del integrante]
+ * Responsable: Esteban Montero
  * Descripcion: Panel principal del cliente: proxima mudanza, contadores de
  *              proformas vigentes, solicitudes activas y mudanzas por
  *              calificar, y notificaciones recientes.

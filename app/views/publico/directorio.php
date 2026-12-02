@@ -2,7 +2,7 @@
 /**
  * Vista: directorio.php
  * Modulo: Cliente (vista publica)
- * Responsable: [nombre del integrante]
+ * Responsable: Esteban Montero
  * Descripcion: Directorio publico de empresas activas con busqueda y filtros
  *              por nombre, zona de origen, zona de destino y calificacion
  *              minima (RF-09). Recibe tambien los campos origen/destino del
