@@ -12,7 +12,7 @@ session_start();
 require_once __DIR__ . '/../../../config/database.php';
 require_once __DIR__ . '/../../controllers/AuthController.php';
 
-$idUsuario = AuthController::exigirSesion();
+$idUsuario = AuthController::exigirSesion($pdo);
 
 // Menu del panel segun el rol de quien inicio sesion
 $navPorRol = [

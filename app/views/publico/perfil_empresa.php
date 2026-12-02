@@ -2,7 +2,7 @@
 /**
  * Vista: perfil_empresa.php
  * Modulo: Cliente (vista publica)
- * Responsable: [nombre del integrante]
+ * Responsable: Esteban Montero
  * Descripcion: Perfil individual de una empresa activa: datos de contacto,
  *              zonas de cobertura, rutas con tarifa, calificacion promedio
  *              (sp_calcular_calificacion_promedio) y resenas visibles (RF-10).
@@ -26,6 +26,8 @@ if ($empresa) {
 }
 
 $esCliente    = ClienteController::esCliente();
+// Empresa y administrador no cotizan: el boton solo se muestra a clientes y visitantes
+$esVisitante  = !isset($_SESSION['id_usuario']);
 $paginaActual = 'directorio';
 ?>
 <!DOCTYPE html>
@@ -70,10 +72,13 @@ $paginaActual = 'directorio';
         </div>
       </div>
       <div class="col-lg-4 text-lg-end">
-        <a class="btn btn-mostaza"
-           href="<?= $esCliente ? '../cliente/proforma.php?empresa=' . (int) $empresa['id_empresa'] : '../auth/login.php' ?>">
-          <?= $esCliente ? 'Cotizar con esta empresa' : 'Inicia sesión para cotizar' ?>
-        </a>
+        <?php if ($esCliente): ?>
+          <a class="btn btn-mostaza" href="../cliente/proforma.php?empresa=<?= (int) $empresa['id_empresa'] ?>">
+            Cotizar con esta empresa
+          </a>
+        <?php elseif ($esVisitante): ?>
+          <a class="btn btn-mostaza" href="../auth/login.php">Inicia sesión para cotizar</a>
+        <?php endif; ?>
       </div>
     </div>
 
@@ -96,8 +101,8 @@ $paginaActual = 'directorio';
                   <tr>
                     <th scope="col">Ruta</th>
                     <th scope="col">Distancia</th>
-                    <th scope="col">Base</th>
-                    <th scope="col">Por km</th>
+                    <th scope="col" class="d-none d-md-table-cell">Base</th>
+                    <th scope="col" class="d-none d-md-table-cell">Por km</th>
                     <th scope="col">Estimado</th>
                   </tr>
                 </thead>
@@ -106,8 +111,8 @@ $paginaActual = 'directorio';
                     <tr>
                       <td><?= h($t['zona_origen']) ?> a <?= h($t['zona_destino']) ?></td>
                       <td><?= number_format((float) $t['distancia_km'], 1, ',', '.') ?> km</td>
-                      <td><?= colones($t['precio_base']) ?></td>
-                      <td><?= colones($t['precio_por_km']) ?></td>
+                      <td class="d-none d-md-table-cell"><?= colones($t['precio_base']) ?></td>
+                      <td class="d-none d-md-table-cell"><?= colones($t['precio_por_km']) ?></td>
                       <td><strong><?= colones($t['monto_estimado']) ?></strong></td>
                     </tr>
                   <?php endforeach; ?>

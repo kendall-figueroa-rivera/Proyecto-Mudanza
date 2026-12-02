@@ -2,7 +2,7 @@
 /**
  * Vista: solicitudes.php
  * Modulo: Cliente
- * Responsable: [nombre del integrante]
+ * Responsable: Esteban Montero
  * Descripcion: Solicitud de servicio a partir de una proforma vigente usando
  *              sp_crear_solicitud (RF-14), y consulta y cancelacion de las
  *              solicitudes del cliente (RF-15).
@@ -13,7 +13,7 @@ session_start();
 require_once __DIR__ . '/../../../config/database.php';
 require_once __DIR__ . '/../../controllers/ClienteController.php';
 
-$idCliente = ClienteController::exigirCliente();
+$idCliente = ClienteController::exigirCliente($pdo);
 $cliente   = new ClienteController($pdo);
 $errores   = [];
 

@@ -119,5 +119,10 @@ footer .wrap{ display:flex; justify-content:space-between; flex-wrap:wrap; gap:1
 @media (max-width:560px){
   .pasos, .empresas, .modulos{ grid-template-columns:1fr; }
   .ruta-buscador button{ width:100%; }
+  .brand{ font-size:1.3rem; }
+  .nav-actions{ gap:10px; font-size:.85rem; }
+  .nav-actions a{ white-space:nowrap; }
+  .nav-actions .btn{ padding:8px 12px; font-size:.85rem; }
+  .ruta-icono{ display:none; }
 }
 .acciones-empresa { display: flex; gap: 12px; flex-wrap: wrap; }

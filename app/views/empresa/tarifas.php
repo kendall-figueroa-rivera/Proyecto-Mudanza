@@ -13,7 +13,7 @@ session_start();
 require_once __DIR__ . '/../../../config/database.php';
 require_once __DIR__ . '/../../controllers/EmpresaController.php';
 
-$idUsuario   = EmpresaController::exigirEmpresa();
+$idUsuario   = EmpresaController::exigirEmpresa($pdo);
 $controlador = new EmpresaController($pdo);
 $empresa     = $controlador->obtenerEmpresaPorUsuario($idUsuario);
 $errores     = [];

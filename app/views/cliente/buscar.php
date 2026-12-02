@@ -2,7 +2,7 @@
 /**
  * Vista: buscar.php
  * Modulo: Cliente
- * Responsable: [nombre del integrante]
+ * Responsable: Esteban Montero
  * Descripcion: Busqueda de empresas por ruta exacta (zona de origen y destino)
  *              para el cliente con sesion iniciada (RF-09). Muestra solo
  *              empresas con tarifa activa para esa ruta, con el monto
@@ -13,7 +13,7 @@ session_start();
 require_once __DIR__ . '/../../../config/database.php';
 require_once __DIR__ . '/../../controllers/ClienteController.php';
 
-$idCliente = ClienteController::exigirCliente();
+$idCliente = ClienteController::exigirCliente($pdo);
 $cliente   = new ClienteController($pdo);
 
 $zonas   = $cliente->listarZonas();

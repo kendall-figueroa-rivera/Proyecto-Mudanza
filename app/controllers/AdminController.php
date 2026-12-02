@@ -6,6 +6,10 @@
  * Descripcion: Gestiona las empresas y el catalogo de zonas.
  */
 
+require_once __DIR__ . '/../models/Usuario.php';
+require_once __DIR__ . '/../models/Resena.php';
+require_once __DIR__ . '/AuthController.php';
+
 // Escapa texto para imprimirlo de forma segura dentro del HTML
 if (!function_exists('h')) {
     function h($valor): string
@@ -24,14 +28,9 @@ class AdminController
     }
 
     // Redirige al login si la persona no tiene una sesion de administrador
-    public static function exigirAdministrador(): int
+        public static function exigirAdministrador(PDO $pdo): int
     {
-        if (!isset($_SESSION['id_usuario']) || ($_SESSION['rol'] ?? '') !== 'administrador') {
-            header('Location: ../auth/login.php');
-            exit;
-        }
-
-        return (int) $_SESSION['id_usuario'];
+        return AuthController::exigirSesion($pdo, '../auth/login.php', 'administrador');
     }
 
     // Genera una vez por sesion el token que protege los formularios POST
@@ -124,7 +123,7 @@ class AdminController
     public function suspenderEmpresa(int $idEmpresa): array
     {
         try {
-            $idAdmin = self::exigirAdministrador();
+            $idAdmin = self::exigirAdministrador($this->pdo);
 
             $stmt = $this->pdo->prepare(
                 "EXEC dbo.sp_suspender_empresa
@@ -143,6 +142,95 @@ class AdminController
                 'exito' => false,
                 'errores' => [$this->mensajeAmigable($e)],
             ];
+        }
+    }
+
+        // Lista las cuentas para la gestión administrativa.
+    public function listarUsuarios(): array
+    {
+        return (new Usuario($this->pdo))->listarParaAdministracion();
+    }
+
+    // Desactiva una cuenta de cliente o empresa.
+    public function desactivarUsuario(int $idUsuario): array
+    {
+        try {
+            return $this->resultadoCambio(
+                (new Usuario($this->pdo))->desactivarCuenta($idUsuario),
+                'La cuenta no existe, ya está inactiva o es de administración.'
+            );
+        } catch (PDOException $e) {
+            return ['exito' => false, 'errores' => [$this->mensajeAmigable($e)]];
+        }
+    }
+
+    // Lista las reseñas que el administrador puede moderar.
+    public function listarResenas(): array
+    {
+        return (new Resena($this->pdo))->listarParaModeracion();
+    }
+
+    // Convierte la acción del formulario en un estado válido de la reseña.
+    public function moderarResena(int $idResena, string $accion): array
+    {
+        $estados = [
+            'ocultar' => 'oculta',
+            'mostrar' => 'visible',
+            'eliminar' => 'eliminada',
+        ];
+        $estado = $estados[$accion] ?? null;
+
+        if ($idResena <= 0 || $estado === null) {
+            return ['exito' => false, 'errores' => ['La acción indicada no es válida.']];
+        }
+
+        try {
+            return $this->resultadoCambio(
+                (new Resena($this->pdo))->cambiarEstadoModeracion($idResena, $estado),
+                'La reseña ya cambió de estado o fue eliminada.'
+            );
+        } catch (PDOException $e) {
+            return ['exito' => false, 'errores' => [$this->mensajeAmigable($e)]];
+        }
+    }
+
+    // Devuelve el resultado en el formato que usan los avisos del panel.
+    private function resultadoCambio(bool $cambio, string $error): array
+    {
+        return [
+            'exito' => $cambio,
+            'errores' => $cambio ? [] : [$error],
+        ];
+    }
+
+        // Retira la empresa del directorio y registra quién realizó la acción.
+    public function retirarEmpresa(int $idEmpresa, int $idAdmin): array
+    {
+        if ($idEmpresa <= 0) {
+            return ['exito' => false, 'errores' => ['La empresa indicada no es válida.']];
+        }
+
+        try {
+            $stmt = $this->pdo->prepare(
+                "UPDATE empresas
+                 SET estado = 'inactiva',
+                     id_admin_revision = :admin,
+                     fecha_revision = GETDATE()
+                 WHERE id_empresa = :empresa
+                   AND estado <> 'inactiva'"
+            );
+
+            $stmt->execute([
+                ':admin' => $idAdmin,
+                ':empresa' => $idEmpresa,
+            ]);
+
+            return $this->resultadoCambio(
+                $stmt->rowCount() > 0,
+                'La empresa no existe o ya fue retirada.'
+            );
+        } catch (PDOException $e) {
+            return ['exito' => false, 'errores' => [$this->mensajeAmigable($e)]];
         }
     }
 

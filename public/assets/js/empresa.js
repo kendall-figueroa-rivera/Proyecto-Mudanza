@@ -9,6 +9,10 @@
 
 $(function () {
 
+    $('#filtroSolicitudes select[name="estado"]').on('change', function () {
+        this.form.submit();
+    });
+
     // Marca un campo como invalido o valido; retorna true si es valido
     function marcarCampo($campo, esValido) {
         $campo.toggleClass('is-invalid', !esValido);

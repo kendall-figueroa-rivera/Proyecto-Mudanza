@@ -2,7 +2,7 @@
 /**
  * Vista: directorio.php
  * Modulo: Cliente (vista publica)
- * Responsable: [nombre del integrante]
+ * Responsable: Esteban Montero
  * Descripcion: Directorio publico de empresas activas con busqueda y filtros
  *              por nombre, zona de origen, zona de destino y calificacion
  *              minima (RF-09). Recibe tambien los campos origen/destino del
@@ -25,6 +25,7 @@ $empresas    = $cliente->buscarEmpresas($filtros);
 $hayFiltros  = $filtros['nombre'] !== '' || $filtros['origen'] !== ''
             || $filtros['destino'] !== '' || $filtros['calificacion'] > 0;
 $esCliente   = ClienteController::esCliente();
+$esVisitante = !isset($_SESSION['id_usuario']);
 $paginaActual = 'directorio';
 ?>
 <!DOCTYPE html>
@@ -113,8 +114,10 @@ $paginaActual = 'directorio';
             <p><?= h($emp['descripcion'] ?: 'Esta empresa aún no agregó una descripción.') ?></p>
             <div class="d-flex gap-2 flex-wrap">
               <a class="btn btn-sm btn-contorno" href="perfil_empresa.php?id=<?= (int) $emp['id_empresa'] ?>">Ver perfil</a>
-              <a class="btn btn-sm btn-mostaza"
-                 href="<?= $esCliente ? '../cliente/proforma.php?empresa=' . (int) $emp['id_empresa'] : '../auth/login.php' ?>">Cotizar</a>
+              <?php if ($esCliente || $esVisitante): ?>
+                <a class="btn btn-sm btn-mostaza"
+                   href="<?= $esCliente ? '../cliente/proforma.php?empresa=' . (int) $emp['id_empresa'] : '../auth/login.php' ?>">Cotizar</a>
+              <?php endif; ?>
             </div>
           </article>
         </div>

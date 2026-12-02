@@ -11,7 +11,7 @@ session_start();
 require_once __DIR__ . '/../../../config/database.php';
 require_once __DIR__ . '/../../controllers/AdminController.php';
 
-$idAdmin = AdminController::exigirAdministrador();
+$idAdmin = AdminController::exigirAdministrador($pdo);
 $admin = new AdminController($pdo);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -27,6 +27,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($accion === 'suspender') {
             $resultado = $admin->suspenderEmpresa($idEmpresa);
             $mensajeExito = 'La empresa fue suspendida correctamente.';
+        } elseif ($accion === 'retirar') {
+            $resultado = $admin->retirarEmpresa($idEmpresa, $idAdmin);
+            $mensajeExito = 'La empresa fue retirada del directorio.';
         } else {
             $resultado = [
                 'exito' => false,
@@ -163,7 +166,16 @@ $clasesEstado = [
                       </form>
                     <?php endif; ?>
 
-                    <?php if (!in_array($estado, ['pendiente', 'activa'], true)): ?>
+                    <?php if ($estado !== 'inactiva'): ?>
+                      <form method="POST" action="empresas.php">
+                        <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
+                        <input type="hidden" name="accion" value="retirar">
+                        <input type="hidden" name="id_empresa" value="<?= (int) $empresa['id_empresa'] ?>">
+                        <button class="btn btn-sm btn-peligro" type="submit">
+                          Retirar
+                        </button>
+                      </form>
+                    <?php else: ?>
                       <span class="text-muted">Sin acciones disponibles</span>
                     <?php endif; ?>
                   </div>
