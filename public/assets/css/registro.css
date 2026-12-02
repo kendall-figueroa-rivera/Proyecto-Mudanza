@@ -60,6 +60,7 @@ h1{
 .campo input.is-invalid ~ .msg-error{ display:block; }
 
 #camposEmpresa{ display:none; background:var(--paper-2); padding:14px 16px 2px; border-radius:2px; margin-bottom:16px; }
+#camposEmpresa.abierto{ display:block; }
 
 .btn-enviar{
   width:100%; padding:14px; background:var(--mustard); color:var(--ink); border:none;
