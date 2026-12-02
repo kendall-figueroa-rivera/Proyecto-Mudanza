@@ -80,7 +80,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
           <input type="text" name="nombre" id="nombre" required>
         </div>
 
-        <div id="camposEmpresa" style="<?= $tipoPreseleccionado === 'empresa' ? 'display:block;' : '' ?>">
+        <div id="camposEmpresa" class="<?= $tipoPreseleccionado === 'empresa' ? 'abierto' : '' ?>">
           <div class="campo">
             <label for="nombre_comercial">Nombre comercial</label>
             <input type="text" name="nombre_comercial" id="nombre_comercial">
