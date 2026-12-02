@@ -2,7 +2,7 @@
 /**
  * Vista: perfil_empresa.php
  * Modulo: Cliente (vista publica)
- * Responsable: [nombre del integrante]
+ * Responsable: Esteban Montero
  * Descripcion: Perfil individual de una empresa activa: datos de contacto,
  *              zonas de cobertura, rutas con tarifa, calificacion promedio
  *              (sp_calcular_calificacion_promedio) y resenas visibles (RF-10).
@@ -26,6 +26,8 @@ if ($empresa) {
 }
 
 $esCliente    = ClienteController::esCliente();
+// Empresa y administrador no cotizan: el boton solo se muestra a clientes y visitantes
+$esVisitante  = !isset($_SESSION['id_usuario']);
 $paginaActual = 'directorio';
 ?>
 <!DOCTYPE html>
@@ -70,10 +72,13 @@ $paginaActual = 'directorio';
         </div>
       </div>
       <div class="col-lg-4 text-lg-end">
-        <a class="btn btn-mostaza"
-           href="<?= $esCliente ? '../cliente/proforma.php?empresa=' . (int) $empresa['id_empresa'] : '../auth/login.php' ?>">
-          <?= $esCliente ? 'Cotizar con esta empresa' : 'Inicia sesión para cotizar' ?>
-        </a>
+        <?php if ($esCliente): ?>
+          <a class="btn btn-mostaza" href="../cliente/proforma.php?empresa=<?= (int) $empresa['id_empresa'] ?>">
+            Cotizar con esta empresa
+          </a>
+        <?php elseif ($esVisitante): ?>
+          <a class="btn btn-mostaza" href="../auth/login.php">Inicia sesión para cotizar</a>
+        <?php endif; ?>
       </div>
     </div>
 
