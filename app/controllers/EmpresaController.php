@@ -9,6 +9,8 @@
  *              eliminacion de vehiculos y rutas es logica: se marca activo = 0.
  */
 
+require_once __DIR__ . '/AuthController.php';
+
 // Escapa texto para imprimirlo de forma segura dentro del HTML
 if (!function_exists('h')) {
     function h($valor): string
@@ -55,13 +57,9 @@ class EmpresaController
      * ========================================================= */
 
     // Redirige al login si no hay una sesion de empresa activa; retorna el id del usuario
-    public static function exigirEmpresa(): int
+        public static function exigirEmpresa(PDO $pdo): int
     {
-        if (!isset($_SESSION['id_usuario']) || ($_SESSION['rol'] ?? '') !== 'empresa') {
-            header('Location: ../auth/login.php');
-            exit;
-        }
-        return (int) $_SESSION['id_usuario'];
+        return AuthController::exigirSesion($pdo, '../auth/login.php', 'empresa');
     }
 
     // Genera (una vez por sesion) el token que protege los formularios POST

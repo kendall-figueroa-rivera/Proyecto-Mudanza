@@ -13,6 +13,8 @@
  *              sp_calcular_calificacion_promedio.
  */
 
+require_once __DIR__ . '/AuthController.php';
+
 // Escapa texto para imprimirlo de forma segura dentro del HTML
 if (!function_exists('h')) {
     function h($valor): string
@@ -65,13 +67,9 @@ class ClienteController
      * ========================================================= */
 
     // Redirige al login si no hay una sesion de cliente activa; retorna el id del cliente
-    public static function exigirCliente(): int
+    public static function exigirCliente(PDO $pdo): int
     {
-        if (!isset($_SESSION['id_usuario']) || ($_SESSION['rol'] ?? '') !== 'cliente') {
-            header('Location: ../auth/login.php');
-            exit;
-        }
-        return (int) $_SESSION['id_usuario'];
+        return AuthController::exigirSesion($pdo, '../auth/login.php', 'cliente');
     }
 
     // Indica si la persona que navega es un cliente con sesion iniciada
