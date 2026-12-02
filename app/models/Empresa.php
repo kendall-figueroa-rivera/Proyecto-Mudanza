@@ -161,4 +161,148 @@ class Empresa
         $stmt->execute([':empresa' => $idEmpresa]);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
+
+    /* =========================================================
+     *  Directorio publico y busqueda (agregado por Esteban Montero)
+     * ========================================================= */
+
+    // Busca empresas activas por nombre, zona de origen/destino (texto) y calificacion minima
+    public function buscarActivas(string $nombre, string $origen, string $destino, int $minimo): array
+    {
+        $sql = "SELECT e.id_empresa, e.nombre_comercial, e.descripcion, e.telefono,
+                       ISNULL(r.promedio, 0) AS promedio, ISNULL(r.total, 0) AS total_resenas,
+                       z.zonas
+                FROM empresas e
+                OUTER APPLY (
+                    SELECT CAST(AVG(CAST(calificacion AS DECIMAL(4,2))) AS DECIMAL(3,2)) AS promedio,
+                           COUNT(*) AS total
+                    FROM resenas
+                    WHERE id_empresa = e.id_empresa AND estado = 'visible'
+                ) r
+                OUTER APPLY (
+                    SELECT STRING_AGG(zc.nombre, ', ') AS zonas
+                    FROM empresa_zona ez
+                    INNER JOIN zonas_cobertura zc ON zc.id_zona = ez.id_zona
+                    WHERE ez.id_empresa = e.id_empresa
+                ) z
+                WHERE e.estado = 'activa'";
+        $params = [];
+
+        if ($nombre !== '') {
+            $sql .= " AND e.nombre_comercial LIKE :nombre";
+            $params[':nombre'] = '%' . $nombre . '%';
+        }
+        // Cada filtro de zona usa parametros con nombre distinto (sqlsrv no permite repetirlos)
+        foreach (['origen' => $origen, 'destino' => $destino] as $clave => $texto) {
+            if ($texto === '') {
+                continue;
+            }
+            $sql .= " AND EXISTS (
+                        SELECT 1 FROM empresa_zona ez2
+                        INNER JOIN zonas_cobertura z2 ON z2.id_zona = ez2.id_zona
+                        WHERE ez2.id_empresa = e.id_empresa
+                          AND (z2.nombre LIKE :{$clave}_n OR z2.provincia LIKE :{$clave}_p
+                               OR z2.canton LIKE :{$clave}_c))";
+            $params[":{$clave}_n"] = '%' . $texto . '%';
+            $params[":{$clave}_p"] = '%' . $texto . '%';
+            $params[":{$clave}_c"] = '%' . $texto . '%';
+        }
+        if ($minimo >= 1 && $minimo <= 5) {
+            $sql .= " AND ISNULL(r.promedio, 0) >= :minimo";
+            $params[':minimo'] = $minimo;
+        }
+        $sql .= " ORDER BY ISNULL(r.promedio, 0) DESC, e.nombre_comercial";
+
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute($params);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    // Busca empresas activas con tarifa para una ruta exacta, ordenadas por precio o calificacion
+    public function buscarPorRuta(int $idZonaOrigen, int $idZonaDestino, string $orden): array
+    {
+        $ordenSql = $orden === 'calificacion'
+            ? 'ISNULL(r.promedio, 0) DESC, monto_estimado'
+            : 'monto_estimado, ISNULL(r.promedio, 0) DESC';
+
+        $stmt = $this->pdo->prepare(
+            "SELECT e.id_empresa, e.nombre_comercial, e.descripcion,
+                    t.distancia_km, t.precio_base, t.precio_por_km,
+                    (t.precio_base + t.precio_por_km * t.distancia_km) AS monto_estimado,
+                    ISNULL(r.promedio, 0) AS promedio, ISNULL(r.total, 0) AS total_resenas
+             FROM tarifas t
+             INNER JOIN empresas e ON e.id_empresa = t.id_empresa
+             OUTER APPLY (
+                 SELECT CAST(AVG(CAST(calificacion AS DECIMAL(4,2))) AS DECIMAL(3,2)) AS promedio,
+                        COUNT(*) AS total
+                 FROM resenas
+                 WHERE id_empresa = e.id_empresa AND estado = 'visible'
+             ) r
+             WHERE t.activo = 1
+               AND e.estado = 'activa'
+               AND t.id_zona_origen = :origen
+               AND t.id_zona_destino = :destino
+             ORDER BY $ordenSql"
+        );
+        $stmt->execute([':origen' => $idZonaOrigen, ':destino' => $idZonaDestino]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    // Retorna los datos publicos de una empresa activa, o null si no existe o no esta activa
+    public function obtenerActiva(int $idEmpresa): ?array
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT e.id_empresa, e.nombre_comercial, e.descripcion, e.telefono,
+                    e.direccion, e.fecha_registro, u.correo
+             FROM empresas e
+             INNER JOIN usuarios u ON u.id_usuario = e.id_usuario
+             WHERE e.id_empresa = :id AND e.estado = 'activa'"
+        );
+        $stmt->execute([':id' => $idEmpresa]);
+        $empresa = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $empresa ?: null;
+    }
+
+    // Retorna las zonas donde trabaja una empresa
+    public function listarZonasDeEmpresa(int $idEmpresa): array
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT z.id_zona, z.nombre, z.provincia, z.canton
+             FROM empresa_zona ez
+             INNER JOIN zonas_cobertura z ON z.id_zona = ez.id_zona
+             WHERE ez.id_empresa = :id
+             ORDER BY z.provincia, z.nombre"
+        );
+        $stmt->execute([':id' => $idEmpresa]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    // Retorna las rutas con tarifa activa de una empresa y su precio estimado
+    public function listarTarifasPublicas(int $idEmpresa): array
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT t.id_zona_origen, t.id_zona_destino,
+                    zo.nombre AS zona_origen, zd.nombre AS zona_destino,
+                    t.distancia_km, t.precio_base, t.precio_por_km,
+                    (t.precio_base + t.precio_por_km * t.distancia_km) AS monto_estimado
+             FROM tarifas t
+             INNER JOIN zonas_cobertura zo ON zo.id_zona = t.id_zona_origen
+             INNER JOIN zonas_cobertura zd ON zd.id_zona = t.id_zona_destino
+             WHERE t.id_empresa = :id AND t.activo = 1
+             ORDER BY zo.nombre, zd.nombre"
+        );
+        $stmt->execute([':id' => $idEmpresa]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    // Retorna id y nombre de las empresas activas para el selector de la proforma
+    public function listarActivas(): array
+    {
+        return $this->pdo->query(
+            "SELECT id_empresa, nombre_comercial
+             FROM empresas
+             WHERE estado = 'activa'
+             ORDER BY nombre_comercial"
+        )->fetchAll(PDO::FETCH_ASSOC);
+    }
 }
