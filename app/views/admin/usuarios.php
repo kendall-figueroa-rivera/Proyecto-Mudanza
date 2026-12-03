@@ -3,7 +3,7 @@
  * Archivo: usuarios.php
  * Modulo: Administrador
  * Responsable: Josué Azofeifa
- * Descripcion: Consulta y desactivación de cuentas de usuario.
+ * Descripcion: Consulta, desactivación y reactivación de cuentas.
  */
 
 session_start();
@@ -11,11 +11,12 @@ session_start();
 require_once __DIR__ . '/../../../config/database.php';
 require_once __DIR__ . '/../../controllers/AdminController.php';
 
-AdminController::exigirAdministrador($pdo);
+$idAdmin = AdminController::exigirAdministrador($pdo);
 $admin = new AdminController($pdo);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $token = $_POST['csrf'] ?? null;
+    $accion = $_POST['accion'] ?? '';
     $idUsuario = filter_var($_POST['id_usuario'] ?? null, FILTER_VALIDATE_INT, [
         'options' => ['min_range' => 1],
     ]);
@@ -25,17 +26,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         || !is_string($token)
         || !AdminController::validarCsrf($token)
         || $idUsuario === false
-        || ($_POST['accion'] ?? '') !== 'desactivar'
+        || !in_array($accion, ['desactivar', 'reactivar'], true)
     ) {
         AdminController::guardarAviso('danger', 'La solicitud no es válida. Inténtalo de nuevo.');
     } else {
-        $resultado = $admin->desactivarUsuario($idUsuario);
+        if ($accion === 'reactivar') {
+            $resultado = $admin->reactivarUsuario($idUsuario, $idAdmin);
+            $mensajeExito = 'La cuenta fue reactivada correctamente.';
+        } else {
+            $resultado = $admin->desactivarUsuario($idUsuario);
+            $mensajeExito = 'La cuenta fue desactivada correctamente.';
+        }
 
         AdminController::guardarAviso(
             $resultado['exito'] ? 'success' : 'danger',
-            $resultado['exito']
-                ? 'La cuenta fue desactivada correctamente.'
-                : implode(' ', $resultado['errores'])
+            $resultado['exito'] ? $mensajeExito : implode(' ', $resultado['errores'])
         );
     }
 
@@ -74,7 +79,7 @@ $roles = [
 
 <main class="container">
   <h1>Usuarios</h1>
-  <p class="intro">Consulta las cuentas registradas y gestiona su desactivación.</p>
+  <p class="intro">Consulta las cuentas registradas y gestiona su estado.</p>
 
   <?php if ($aviso): ?>
     <div class="alert alert-<?= h($aviso['tipo']) ?> alert-dismissible fade show" role="alert">
@@ -103,7 +108,7 @@ $roles = [
             <?php foreach ($usuarios as $usuario): ?>
               <?php
               $activo = (bool) $usuario['activo'];
-              $puedeDesactivar = $activo && in_array($usuario['rol'], ['cliente', 'empresa'], true);
+              $puedeGestionar = in_array($usuario['rol'], ['cliente', 'empresa'], true);
               ?>
               <tr>
                 <td><?= h($usuario['nombre']) ?></td>
@@ -119,12 +124,23 @@ $roles = [
                 </td>
                 <td><?= h(date('d/m/Y', strtotime($usuario['fecha_registro']))) ?></td>
                 <td>
-                  <?php if ($puedeDesactivar): ?>
+                  <?php if ($puedeGestionar): ?>
                     <form method="POST" action="usuarios.php">
                       <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
-                      <input type="hidden" name="accion" value="desactivar">
                       <input type="hidden" name="id_usuario" value="<?= (int) $usuario['id_usuario'] ?>">
-                      <button class="btn btn-sm btn-peligro" type="submit">Desactivar</button>
+
+                      <?php if ($activo): ?>
+                        <button class="btn btn-sm btn-peligro" type="submit"
+                                name="accion" value="desactivar"
+                                data-confirmar="¿Desactivar esta cuenta?">
+                          Desactivar
+                        </button>
+                      <?php else: ?>
+                        <button class="btn btn-sm btn-mostaza" type="submit"
+                                name="accion" value="reactivar">
+                          Reactivar
+                        </button>
+                      <?php endif; ?>
                     </form>
                   <?php else: ?>
                     <span class="text-muted">Sin acciones disponibles</span>
@@ -146,5 +162,6 @@ $roles = [
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="../../../public/assets/js/admin.js" defer></script>
 </body>
 </html>

@@ -3,8 +3,8 @@
  * Archivo: Usuario.php
  * Modulo: BD - Usuario
  * Responsable: Kendall Figueroa
- * Descripcion: Acceso a datos de la tabla usuarios: registro de cuentas, busqueda
- *              para el inicio de sesion y las consultas de la pagina "Mi cuenta".
+ * Descripcion: Acceso a datos de usuarios para autenticación,
+ *              gestión de cuentas y administración.
  */
 
 class Usuario
@@ -16,7 +16,7 @@ class Usuario
         $this->pdo = $pdo;
     }
 
-    // Busca por correo los datos necesarios para validar el inicio de sesion (incluye el rol); null si no existe
+    // Busca los datos necesarios para validar el inicio de sesión.
     public function buscarParaLogin(string $correo): ?array
     {
         $stmt = $this->pdo->prepare(
@@ -31,7 +31,7 @@ class Usuario
         return $fila ?: null;
     }
 
-    // Busca un usuario por su correo (sin contrasena); null si no existe
+    // Busca un usuario por correo sin recuperar su contraseña.
     public function buscarPorCorreo(string $correo): ?array
     {
         $stmt = $this->pdo->prepare(
@@ -46,19 +46,14 @@ class Usuario
     }
 
     /**
-     * Crea una cuenta nueva con sp_registrar_usuario. Si el tipo de cuenta es
-     * "empresa", crea tambien el registro base en la tabla empresas con estado
-     * "pendiente" hasta que el administrador la apruebe (RF-21). Todo ocurre en
-     * una sola transaccion. Retorna el id del usuario creado; si algo falla
-     * deshace los cambios y vuelve a lanzar la excepcion para que el controlador
-     * la traduzca a un mensaje.
+     * Registra la cuenta y, si corresponde, crea su perfil de empresa
+     * con estado pendiente. Ambas operaciones se hacen en una transacción.
      */
     public function registrarCuenta(int $idRol, array $datos, string $hash): int
     {
         try {
             $this->pdo->beginTransaction();
 
-            // Llama al procedimiento almacenado creado por el modulo de base de datos
             $stmt = $this->pdo->prepare(
                 "EXEC sp_registrar_usuario
                     @id_rol = :id_rol,
@@ -78,7 +73,6 @@ class Usuario
             $idUsuario = (int) $fila['id_usuario'];
 
             if ($datos['tipo_cuenta'] === 'empresa') {
-                // Estado "pendiente": requiere aprobacion del administrador (RF-21)
                 $stmtEmpresa = $this->pdo->prepare(
                     "INSERT INTO empresas (id_usuario, nombre_comercial, identificacion, estado)
                      VALUES (:id_usuario, :nombre_comercial, :identificacion, 'pendiente')"
@@ -97,12 +91,12 @@ class Usuario
             if ($this->pdo->inTransaction()) {
                 $this->pdo->rollBack();
             }
+
             throw $e;
         }
     }
 
-    
-    // Busca un usuario por su id junto con su rol y el estado de su cuenta.
+    // Busca un usuario por ID junto con su rol y el estado de su cuenta.
     public function buscarPorId(int $idUsuario): ?array
     {
         $stmt = $this->pdo->prepare(
@@ -118,7 +112,7 @@ class Usuario
         return $fila ?: null;
     }
 
-        // Lista las cuentas con su rol y estado, sin incluir credenciales.
+    // Lista las cuentas con su rol y estado, sin incluir credenciales.
     public function listarParaAdministracion(): array
     {
         return $this->pdo->query(
@@ -155,16 +149,62 @@ class Usuario
             }
 
             $this->pdo->commit();
+
             return $cambio;
         } catch (PDOException $e) {
             if ($this->pdo->inTransaction()) {
                 $this->pdo->rollBack();
             }
+
             throw $e;
         }
     }
 
-    // Retorna el hash de la contrasena de un usuario activo, o null si no existe o esta inactivo
+    // Restablece el acceso a una cuenta inactiva de cliente o empresa.
+    public function reactivarCuenta(int $idUsuario, int $idAdmin): bool
+    {
+        $this->pdo->beginTransaction();
+
+        try {
+            $stmt = $this->pdo->prepare(
+                "SELECT u.id_usuario
+                 FROM usuarios u WITH (UPDLOCK, HOLDLOCK)
+                 INNER JOIN roles r ON r.id_rol = u.id_rol
+                 WHERE u.id_usuario = :id
+                   AND u.activo = 0
+                   AND r.nombre IN ('cliente', 'empresa')"
+            );
+            $stmt->execute([':id' => $idUsuario]);
+            $puedeReactivar = $stmt->fetchColumn() !== false;
+            $stmt->closeCursor();
+
+            if ($puedeReactivar) {
+                $stmt = $this->pdo->prepare(
+                    "EXEC dbo.sp_cambiar_estado_usuario
+                        @id_usuario = :id_usuario,
+                        @id_admin = :id_admin,
+                        @activo = 1"
+                );
+                $stmt->execute([
+                    ':id_usuario' => $idUsuario,
+                    ':id_admin'   => $idAdmin,
+                ]);
+                $stmt->closeCursor();
+            }
+
+            $this->pdo->commit();
+
+            return $puedeReactivar;
+        } catch (PDOException $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+
+            throw $e;
+        }
+    }
+
+    // Retorna el hash de la contraseña de un usuario activo.
     public function obtenerHash(int $idUsuario): ?string
     {
         $stmt = $this->pdo->prepare(
@@ -177,7 +217,7 @@ class Usuario
         return $hash === false ? null : (string) $hash;
     }
 
-    // Actualiza el nombre y el telefono (null si se deja vacio) de un usuario
+    // Actualiza el nombre y el teléfono del usuario.
     public function actualizarPerfil(int $idUsuario, string $nombre, ?string $telefono): void
     {
         $stmt = $this->pdo->prepare(
@@ -192,7 +232,7 @@ class Usuario
         ]);
     }
 
-    // Guarda un nuevo hash de contrasena para el usuario
+    // Guarda el nuevo hash de la contraseña.
     public function actualizarContrasena(int $idUsuario, string $hash): void
     {
         $stmt = $this->pdo->prepare(
