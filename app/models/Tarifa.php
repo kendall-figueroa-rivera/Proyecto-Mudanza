@@ -45,6 +45,7 @@ class Tarifa
         return null;
     }
 
+    // Retorna las zonas de cobertura ordenadas por provincia y nombre
     public function listarZonas(): array
     {
         $stmt = $this->pdo->query(
@@ -53,6 +54,7 @@ class Tarifa
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
+    // Indica si existe una zona con el identificador recibido
     public function zonaExiste(int $idZona): bool
     {
         $stmt = $this->pdo->prepare("SELECT 1 FROM zonas_cobertura WHERE id_zona = :id");

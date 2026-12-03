@@ -9,8 +9,8 @@
  *              eliminacion de vehiculos y rutas es logica: se marca activo = 0.
  */
 
-// Escapa texto para imprimirlo de forma segura dentro del HTML
 if (!function_exists('h')) {
+    // Escapa texto para imprimirlo de forma segura dentro del HTML
     function h($valor): string
     {
         return htmlspecialchars((string) ($valor ?? ''), ENT_QUOTES, 'UTF-8');
@@ -369,11 +369,13 @@ class EmpresaController
         return $errores;
     }
 
+    // Retorna las zonas del catálogo de cobertura
     public function listarZonas(): array
     {
         return $this->tarifaModel->listarZonas();
     }
 
+    // Indica si la zona indicada existe en el catálogo
     private function zonaExiste(int $idZona): bool
     {
         return $this->tarifaModel->zonaExiste($idZona);
@@ -473,7 +475,11 @@ class EmpresaController
             if ($idSolicitud <= 0) {
                 return ['exito' => false, 'errores' => ['La solicitud indicada no es válida.']];
             }
-            if ($motivo !== null && mb_strlen(trim($motivo)) > 255) {
+            $motivo = $motivo !== null ? trim($motivo) : '';
+            if ($respuesta === 'rechazada' && $motivo === '') {
+                return ['exito' => false, 'errores' => ['Escribe el motivo para rechazar la solicitud.']];
+            }
+            if (mb_strlen($motivo) > 255) {
                 return ['exito' => false, 'errores' => ['El motivo no puede superar los 255 caracteres.']];
             }
 
@@ -482,7 +488,7 @@ class EmpresaController
                 if (!$solicitud) {
                     return ['exito' => false, 'errores' => ['La solicitud no existe o no pertenece a tu empresa.']];
                 }
-                $motivo = $motivo !== null && trim($motivo) !== '' ? trim($motivo) : null;
+                $motivo = $motivo !== '' ? $motivo : null;
                 $this->empresaModel->responderSolicitud($idEmpresa, $idSolicitud, $respuesta, $motivo);
                 $correoEnviado = $this->notificarSolicitud($solicitud, $respuesta, $motivo);
                 return [

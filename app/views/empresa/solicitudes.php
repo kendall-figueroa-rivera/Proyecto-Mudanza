@@ -141,7 +141,10 @@ $colones = static fn($valor): string => '₡' . number_format((float) $valor, 2,
                   <input type="hidden" name="accion" value="responder">
                   <input type="hidden" name="respuesta" value="rechazada">
                   <input type="hidden" name="id_solicitud" value="<?= (int) $solicitud['id_solicitud'] ?>">
-                  <input class="form-control form-control-sm mb-2" type="text" name="motivo" maxlength="255" placeholder="Motivo opcional">
+                  <label class="form-label" for="motivo-<?= (int) $solicitud['id_solicitud'] ?>">Motivo del rechazo</label>
+                  <input class="form-control form-control-sm mb-2" type="text"
+                         id="motivo-<?= (int) $solicitud['id_solicitud'] ?>" name="motivo"
+                         maxlength="255" required placeholder="Motivo obligatorio">
                   <button class="btn btn-sm btn-peligro" type="submit">Rechazar</button>
                 </form>
               </div>
