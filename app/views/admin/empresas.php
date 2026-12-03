@@ -3,7 +3,7 @@
  * Vista: empresas.php
  * Modulo: Administrador
  * Responsable: Josué Azofeifa
- * Descripcion: Gestiona la aprobación, suspensión, reactivación y retiro de empresas.
+ * Descripcion: Gestiona la revisión y el estado de las empresas.
  */
 
 session_start();
@@ -31,6 +31,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($accion === 'aprobar') {
             $resultado = $admin->aprobarEmpresa($idEmpresa, $idAdmin);
             $mensajeExito = 'La empresa fue aprobada correctamente.';
+        } elseif ($accion === 'rechazar') {
+            $motivo = $_POST['motivo'] ?? '';
+            $resultado = $admin->rechazarEmpresa(
+                $idEmpresa,
+                $idAdmin,
+                is_string($motivo) ? $motivo : ''
+            );
+            $mensajeExito = 'La empresa fue rechazada y se registró el motivo.';
         } elseif ($accion === 'suspender') {
             $resultado = $admin->suspenderEmpresa($idEmpresa);
             $mensajeExito = 'La empresa fue suspendida correctamente.';
@@ -46,7 +54,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         if ($resultado['exito']) {
-            AdminController::guardarAviso('success', $mensajeExito);
+            $correoFallo = ($resultado['correo_enviado'] ?? true) === false;
+
+            AdminController::guardarAviso(
+                $correoFallo ? 'warning' : 'success',
+                $mensajeExito . ($correoFallo ? ' No se pudo enviar el correo al propietario.' : '')
+            );
         } else {
             $errores = $resultado['errores'] ?? ['No se pudo completar la acción.'];
             AdminController::guardarAviso('danger', implode(' ', $errores));
@@ -100,7 +113,7 @@ $clasesEstado = [
 <main class="container">
   <h1>Empresas</h1>
   <p class="intro">
-    Revisa las empresas registradas y gestiona su aprobación, suspensión, reactivación o retiro.
+    Revisa las empresas pendientes y gestiona el estado de las empresas registradas.
   </p>
 
   <?php if ($aviso): ?>
@@ -131,6 +144,7 @@ $clasesEstado = [
             <?php foreach ($empresas as $empresa): ?>
               <?php
               $estado = $empresa['estado'];
+              $idEmpresa = (int) $empresa['id_empresa'];
               $etiqueta = $etiquetasEstado[$estado] ?? $estado;
               $clase = $clasesEstado[$estado] ?? 'text-bg-secondary';
               ?>
@@ -154,11 +168,32 @@ $clasesEstado = [
                       <form method="POST" action="empresas.php">
                         <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
                         <input type="hidden" name="accion" value="aprobar">
-                        <input type="hidden" name="id_empresa" value="<?= (int) $empresa['id_empresa'] ?>">
+                        <input type="hidden" name="id_empresa" value="<?= $idEmpresa ?>">
                         <button class="btn btn-sm btn-mostaza" type="submit">
                           Aprobar
                         </button>
                       </form>
+
+                      <details class="w-100">
+                        <summary>Rechazar empresa</summary>
+                        <form method="POST" action="empresas.php" class="mt-2"
+                              data-confirmar="¿Rechazar esta empresa con el motivo indicado?">
+                          <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
+                          <input type="hidden" name="accion" value="rechazar">
+                          <input type="hidden" name="id_empresa" value="<?= $idEmpresa ?>">
+
+                          <label class="form-label" for="motivo-<?= $idEmpresa ?>">
+                            Motivo del rechazo
+                          </label>
+                          <textarea class="form-control mb-2" name="motivo"
+                                    id="motivo-<?= $idEmpresa ?>"
+                                    rows="2" maxlength="255" required></textarea>
+
+                          <button class="btn btn-sm btn-peligro" type="submit">
+                            Confirmar rechazo
+                          </button>
+                        </form>
+                      </details>
                     <?php endif; ?>
 
                     <?php if ($estado === 'activa'): ?>
@@ -166,7 +201,7 @@ $clasesEstado = [
                             data-confirmar="¿Suspender esta empresa?">
                         <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
                         <input type="hidden" name="accion" value="suspender">
-                        <input type="hidden" name="id_empresa" value="<?= (int) $empresa['id_empresa'] ?>">
+                        <input type="hidden" name="id_empresa" value="<?= $idEmpresa ?>">
                         <button class="btn btn-sm btn-peligro" type="submit">
                           Suspender
                         </button>
@@ -177,7 +212,7 @@ $clasesEstado = [
                       <form method="POST" action="empresas.php">
                         <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
                         <input type="hidden" name="accion" value="reactivar">
-                        <input type="hidden" name="id_empresa" value="<?= (int) $empresa['id_empresa'] ?>">
+                        <input type="hidden" name="id_empresa" value="<?= $idEmpresa ?>">
                         <button class="btn btn-sm btn-mostaza" type="submit">
                           Reactivar
                         </button>
@@ -189,7 +224,7 @@ $clasesEstado = [
                             data-confirmar="¿Retirar esta empresa del directorio?">
                         <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
                         <input type="hidden" name="accion" value="retirar">
-                        <input type="hidden" name="id_empresa" value="<?= (int) $empresa['id_empresa'] ?>">
+                        <input type="hidden" name="id_empresa" value="<?= $idEmpresa ?>">
                         <button class="btn btn-sm btn-peligro" type="submit">
                           Retirar
                         </button>

@@ -8,6 +8,7 @@
 
 require_once __DIR__ . '/../models/Usuario.php';
 require_once __DIR__ . '/../models/Resena.php';
+require_once __DIR__ . '/../services/Mailer.php';
 require_once __DIR__ . '/AuthController.php';
 
 // Escapa texto para imprimirlo de forma segura dentro del HTML.
@@ -117,6 +118,75 @@ class AdminController
                 'errores' => [$this->mensajeAmigable($e)],
             ];
         }
+    }
+
+    // Registra el rechazo de una empresa pendiente y avisa a su propietario.
+    public function rechazarEmpresa(int $idEmpresa, int $idAdmin, string $motivo): array
+    {
+        $motivo = trim($motivo);
+
+        if ($idEmpresa <= 0) {
+            return ['exito' => false, 'errores' => ['La empresa indicada no es válida.']];
+        }
+
+        if ($motivo === '' || mb_strlen($motivo, 'UTF-8') > 255) {
+            return [
+                'exito' => false,
+                'errores' => ['Indica un motivo de rechazo de hasta 255 caracteres.'],
+            ];
+        }
+
+        try {
+            $stmt = $this->pdo->prepare(
+                "SELECT u.correo
+                 FROM empresas e
+                 INNER JOIN usuarios u ON u.id_usuario = e.id_usuario
+                 WHERE e.id_empresa = :empresa"
+            );
+            $stmt->execute([':empresa' => $idEmpresa]);
+            $correo = $stmt->fetchColumn();
+            $stmt->closeCursor();
+
+            $stmt = $this->pdo->prepare(
+                "EXEC dbo.sp_revisar_empresa
+                    @id_empresa = :empresa,
+                    @id_admin = :admin,
+                    @decision = 'rechazada',
+                    @motivo = :motivo"
+            );
+            $stmt->execute([
+                ':empresa' => $idEmpresa,
+                ':admin' => $idAdmin,
+                ':motivo' => $motivo,
+            ]);
+            $stmt->closeCursor();
+        } catch (PDOException $e) {
+            $mensaje = (int) ($e->errorInfo[1] ?? 0) === 50053
+                ? 'La empresa no existe o ya fue revisada.'
+                : $this->mensajeAmigable($e);
+
+            return ['exito' => false, 'errores' => [$mensaje]];
+        }
+
+        $correoEnviado = false;
+
+        if (is_string($correo)) {
+            try {
+                $correoEnviado = Mailer::enviar(
+                    $correo,
+                    'Resultado de la revisión de tu empresa en MudaConecta',
+                    '<p>Tu empresa fue rechazada.</p><p>Motivo: ' . nl2br(h($motivo)) . '</p>'
+                );
+            } catch (Throwable $e) {
+                error_log('No se pudo enviar el correo de rechazo de empresa.');
+            }
+        }
+
+        return [
+            'exito' => true,
+            'errores' => [],
+            'correo_enviado' => $correoEnviado,
+        ];
     }
 
     // Suspende una empresa activa y registra al administrador.
