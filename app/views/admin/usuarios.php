@@ -120,7 +120,8 @@ $roles = [
                 <td><?= h(date('d/m/Y', strtotime($usuario['fecha_registro']))) ?></td>
                 <td>
                   <?php if ($puedeDesactivar): ?>
-                    <form method="POST" action="usuarios.php">
+                    <form method="POST" action="usuarios.php"
+                          data-confirmar="¿Desactivar esta cuenta?">
                       <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
                       <input type="hidden" name="accion" value="desactivar">
                       <input type="hidden" name="id_usuario" value="<?= (int) $usuario['id_usuario'] ?>">
@@ -146,5 +147,6 @@ $roles = [
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="../../../public/assets/js/admin.js" defer></script>
 </body>
 </html>

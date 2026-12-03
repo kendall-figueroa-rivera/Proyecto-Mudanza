@@ -3,7 +3,7 @@
  * Vista: empresas.php
  * Modulo: Administrador
  * Responsable: Josué Azofeifa
- * Descripcion: Lista empresas y permite aprobar o suspender.
+ * Descripcion: Lista empresas y permite aprobar, suspender o retirar.
  */
 
 session_start();
@@ -93,7 +93,7 @@ $clasesEstado = [
 <main class="container">
   <h1>Empresas</h1>
   <p class="intro">
-    Revisa las empresas registradas y gestiona su aprobación o suspensión.
+    Revisa las empresas registradas y gestiona su aprobación, suspensión o retiro.
   </p>
 
   <?php if ($aviso): ?>
@@ -156,7 +156,7 @@ $clasesEstado = [
 
                     <?php if ($estado === 'activa'): ?>
                       <form method="POST" action="empresas.php"
-                            onsubmit="return confirm('¿Suspender esta empresa?');">
+                            data-confirmar="¿Suspender esta empresa?">
                         <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
                         <input type="hidden" name="accion" value="suspender">
                         <input type="hidden" name="id_empresa" value="<?= (int) $empresa['id_empresa'] ?>">
@@ -167,7 +167,8 @@ $clasesEstado = [
                     <?php endif; ?>
 
                     <?php if ($estado !== 'inactiva'): ?>
-                      <form method="POST" action="empresas.php">
+                      <form method="POST" action="empresas.php"
+                            data-confirmar="¿Retirar esta empresa del directorio?">
                         <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
                         <input type="hidden" name="accion" value="retirar">
                         <input type="hidden" name="id_empresa" value="<?= (int) $empresa['id_empresa'] ?>">
@@ -206,5 +207,6 @@ $clasesEstado = [
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="../../../public/assets/js/admin.js" defer></script>
 </body>
 </html>
