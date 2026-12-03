@@ -3,7 +3,7 @@
  * Vista: empresas.php
  * Modulo: Administrador
  * Responsable: Josué Azofeifa
- * Descripcion: Lista empresas y permite aprobar, suspender o retirar.
+ * Descripcion: Gestiona la aprobación, suspensión, reactivación y retiro de empresas.
  */
 
 session_start();
@@ -15,26 +15,33 @@ $idAdmin = AdminController::exigirAdministrador($pdo);
 $admin = new AdminController($pdo);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!AdminController::validarCsrf($_POST['csrf'] ?? null)) {
+    $token = $_POST['csrf'] ?? null;
+
+    if (empty($_SESSION['csrf']) || !is_string($token) || !AdminController::validarCsrf($token)) {
         AdminController::guardarAviso('danger', 'La solicitud no es válida. Inténtalo de nuevo.');
     } else {
         $accion = $_POST['accion'] ?? '';
-        $idEmpresa = (int) ($_POST['id_empresa'] ?? 0);
+        $idEmpresa = filter_var($_POST['id_empresa'] ?? null, FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => 1],
+        ]);
 
-        if ($accion === 'aprobar') {
+        if ($idEmpresa === false) {
+            $resultado = ['exito' => false, 'errores' => ['La empresa indicada no es válida.']];
+            $mensajeExito = '';
+        } elseif ($accion === 'aprobar') {
             $resultado = $admin->aprobarEmpresa($idEmpresa, $idAdmin);
             $mensajeExito = 'La empresa fue aprobada correctamente.';
         } elseif ($accion === 'suspender') {
             $resultado = $admin->suspenderEmpresa($idEmpresa);
             $mensajeExito = 'La empresa fue suspendida correctamente.';
+        } elseif ($accion === 'reactivar') {
+            $resultado = $admin->reactivarEmpresa($idEmpresa, $idAdmin);
+            $mensajeExito = 'La empresa fue reactivada correctamente.';
         } elseif ($accion === 'retirar') {
             $resultado = $admin->retirarEmpresa($idEmpresa, $idAdmin);
             $mensajeExito = 'La empresa fue retirada del directorio.';
         } else {
-            $resultado = [
-                'exito' => false,
-                'errores' => ['La acción indicada no es válida.']
-            ];
+            $resultado = ['exito' => false, 'errores' => ['La acción indicada no es válida.']];
             $mensajeExito = '';
         }
 
@@ -60,7 +67,7 @@ $etiquetasEstado = [
     'activa' => 'Activa',
     'suspendida' => 'Suspendida',
     'rechazada' => 'Rechazada',
-    'inactiva' => 'Inactiva'
+    'inactiva' => 'Inactiva',
 ];
 
 $clasesEstado = [
@@ -68,7 +75,7 @@ $clasesEstado = [
     'activa' => 'text-bg-success',
     'suspendida' => 'text-bg-danger',
     'rechazada' => 'text-bg-secondary',
-    'inactiva' => 'text-bg-secondary'
+    'inactiva' => 'text-bg-secondary',
 ];
 ?>
 <!DOCTYPE html>
@@ -93,7 +100,7 @@ $clasesEstado = [
 <main class="container">
   <h1>Empresas</h1>
   <p class="intro">
-    Revisa las empresas registradas y gestiona su aprobación, suspensión o retiro.
+    Revisa las empresas registradas y gestiona su aprobación, suspensión, reactivación o retiro.
   </p>
 
   <?php if ($aviso): ?>
@@ -162,6 +169,17 @@ $clasesEstado = [
                         <input type="hidden" name="id_empresa" value="<?= (int) $empresa['id_empresa'] ?>">
                         <button class="btn btn-sm btn-peligro" type="submit">
                           Suspender
+                        </button>
+                      </form>
+                    <?php endif; ?>
+
+                    <?php if ($estado === 'suspendida'): ?>
+                      <form method="POST" action="empresas.php">
+                        <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
+                        <input type="hidden" name="accion" value="reactivar">
+                        <input type="hidden" name="id_empresa" value="<?= (int) $empresa['id_empresa'] ?>">
+                        <button class="btn btn-sm btn-mostaza" type="submit">
+                          Reactivar
                         </button>
                       </form>
                     <?php endif; ?>
