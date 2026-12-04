@@ -63,7 +63,7 @@ $empresasDestacadas = $stmt->fetchAll(PDO::FETCH_ASSOC);
   </nav>
 </header>
 
-<section class="hero" style="border-top:none; padding-top:12px;">
+<section class="hero hero-inicio">
   <div class="wrap">
     <h1>Tu mudanza,<br>de origen a destino,<br>en un solo lugar</h1>
     <p class="lead">Compara empresas de transporte por zona, flota y calificación real de otros clientes, y recibe el costo exacto antes de reservar.</p>

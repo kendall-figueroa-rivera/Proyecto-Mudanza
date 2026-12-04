@@ -11,7 +11,7 @@ session_start();
 require_once __DIR__ . '/../../../config/database.php';
 require_once __DIR__ . '/../../controllers/AdminController.php';
 
-AdminController::exigirAdministrador();
+AdminController::exigirAdministrador($pdo);
 $admin = new AdminController($pdo);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -202,7 +202,7 @@ $accionFormulario = $zonaEditar ? 'actualizar' : 'crear';
                     <form
                       method="POST"
                       action="zonas.php"
-                      onsubmit="return confirm('¿Eliminar esta zona?');"
+                      data-confirmar="¿Eliminar esta zona?"
                     >
                       <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
                       <input type="hidden" name="accion" value="eliminar">
@@ -229,5 +229,6 @@ $accionFormulario = $zonaEditar ? 'actualizar' : 'crear';
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="../../../public/assets/js/admin.js" defer></script>
 </body>
 </html>

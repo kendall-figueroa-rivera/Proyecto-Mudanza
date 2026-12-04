@@ -2,7 +2,7 @@
 /**
  * Vista: historial_proformas.php
  * Modulo: Cliente
- * Responsable: [nombre del integrante]
+ * Responsable: Esteban Montero
  * Descripcion: Consulta del historial de proformas del cliente con su estado
  *              (vigente, reservada o expirada) y filtro por estado (RF-12, RF-13).
  *              En la BD los estados se guardan como vigente/aceptada/vencida.
@@ -12,7 +12,7 @@ session_start();
 require_once __DIR__ . '/../../../config/database.php';
 require_once __DIR__ . '/../../controllers/ClienteController.php';
 
-$idCliente = ClienteController::exigirCliente();
+$idCliente = ClienteController::exigirCliente($pdo);
 $cliente   = new ClienteController($pdo);
 
 $estado = $_GET['estado'] ?? '';

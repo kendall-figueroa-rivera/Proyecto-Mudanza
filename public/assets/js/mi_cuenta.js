@@ -9,6 +9,11 @@
 
 $(function () {
 
+    // Al abrir el bloque de contrasena, el cursor queda en el primer campo
+    $('#detalleContrasena').on('toggle', function () {
+        if (this.open) $('#password_actual').trigger('focus');
+    });
+
     // El telefono es opcional; si se escribe debe tener numeros, espacios, + o guiones (8 a 20)
     function telefonoValido(valor) {
         return valor === '' || /^[0-9+\-\s]{8,20}$/.test(valor);

@@ -2,11 +2,16 @@
 /**
  * Archivo: AdminController.php
  * Modulo: Administrador
- * Responsable: Josue Azofeifa
- * Descripcion: Gestiona las empresas y el catalogo de zonas.
+ * Responsable: Josué Azofeifa
+ * Descripcion: Gestiona empresas, usuarios, reseñas y zonas.
  */
 
-// Escapa texto para imprimirlo de forma segura dentro del HTML
+require_once __DIR__ . '/../models/Usuario.php';
+require_once __DIR__ . '/../models/Resena.php';
+require_once __DIR__ . '/../services/Mailer.php';
+require_once __DIR__ . '/AuthController.php';
+
+// Escapa texto para imprimirlo de forma segura dentro del HTML.
 if (!function_exists('h')) {
     function h($valor): string
     {
@@ -23,18 +28,13 @@ class AdminController
         $this->pdo = $pdo;
     }
 
-    // Redirige al login si la persona no tiene una sesion de administrador
-    public static function exigirAdministrador(): int
+    // Redirige al login si la persona no tiene una sesión de administrador.
+    public static function exigirAdministrador(PDO $pdo): int
     {
-        if (!isset($_SESSION['id_usuario']) || ($_SESSION['rol'] ?? '') !== 'administrador') {
-            header('Location: ../auth/login.php');
-            exit;
-        }
-
-        return (int) $_SESSION['id_usuario'];
+        return AuthController::exigirSesion($pdo, '../auth/login.php', 'administrador');
     }
 
-    // Genera una vez por sesion el token que protege los formularios POST
+    // Genera una vez por sesión el token que protege los formularios POST.
     public static function tokenCsrf(): string
     {
         if (empty($_SESSION['csrf'])) {
@@ -44,7 +44,7 @@ class AdminController
         return $_SESSION['csrf'];
     }
 
-    // Compara el token del formulario con el token de la sesion
+    // Compara el token del formulario con el token de la sesión.
     public static function validarCsrf(?string $token): bool
     {
         return is_string($token)
@@ -59,7 +59,7 @@ class AdminController
         ];
     }
 
-    // Retorna y borra el mensaje pendiente, si existe
+    // Retorna y borra el mensaje pendiente, si existe.
     public static function tomarAviso(): ?array
     {
         $aviso = $_SESSION['aviso'] ?? null;
@@ -68,7 +68,7 @@ class AdminController
         return $aviso;
     }
 
-    // Lista empresas, su estado y los datos de contacto de su propietario
+    // Lista empresas, su estado y los datos de contacto de su propietario.
     public function listarEmpresas(): array
     {
         $stmt = $this->pdo->query(
@@ -92,7 +92,7 @@ class AdminController
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
-    // Aprueba una empresa pendiente mediante el procedimiento almacenado
+    // Aprueba una empresa pendiente mediante el procedimiento almacenado.
     public function aprobarEmpresa(int $idEmpresa, int $idAdmin): array
     {
         try {
@@ -120,11 +120,80 @@ class AdminController
         }
     }
 
-    // Suspende una empresa activa y registra al administrador que realizó la acción
+    // Registra el rechazo de una empresa pendiente y avisa a su propietario.
+    public function rechazarEmpresa(int $idEmpresa, int $idAdmin, string $motivo): array
+    {
+        $motivo = trim($motivo);
+
+        if ($idEmpresa <= 0) {
+            return ['exito' => false, 'errores' => ['La empresa indicada no es válida.']];
+        }
+
+        if ($motivo === '' || mb_strlen($motivo, 'UTF-8') > 255) {
+            return [
+                'exito' => false,
+                'errores' => ['Indica un motivo de rechazo de hasta 255 caracteres.'],
+            ];
+        }
+
+        try {
+            $stmt = $this->pdo->prepare(
+                "SELECT u.correo
+                 FROM empresas e
+                 INNER JOIN usuarios u ON u.id_usuario = e.id_usuario
+                 WHERE e.id_empresa = :empresa"
+            );
+            $stmt->execute([':empresa' => $idEmpresa]);
+            $correo = $stmt->fetchColumn();
+            $stmt->closeCursor();
+
+            $stmt = $this->pdo->prepare(
+                "EXEC dbo.sp_revisar_empresa
+                    @id_empresa = :empresa,
+                    @id_admin = :admin,
+                    @decision = 'rechazada',
+                    @motivo = :motivo"
+            );
+            $stmt->execute([
+                ':empresa' => $idEmpresa,
+                ':admin' => $idAdmin,
+                ':motivo' => $motivo,
+            ]);
+            $stmt->closeCursor();
+        } catch (PDOException $e) {
+            $mensaje = (int) ($e->errorInfo[1] ?? 0) === 50053
+                ? 'La empresa no existe o ya fue revisada.'
+                : $this->mensajeAmigable($e);
+
+            return ['exito' => false, 'errores' => [$mensaje]];
+        }
+
+        $correoEnviado = false;
+
+        if (is_string($correo)) {
+            try {
+                $correoEnviado = Mailer::enviar(
+                    $correo,
+                    'Resultado de la revisión de tu empresa en MudaConecta',
+                    '<p>Tu empresa fue rechazada.</p><p>Motivo: ' . nl2br(h($motivo)) . '</p>'
+                );
+            } catch (Throwable $e) {
+                error_log('No se pudo enviar el correo de rechazo de empresa.');
+            }
+        }
+
+        return [
+            'exito' => true,
+            'errores' => [],
+            'correo_enviado' => $correoEnviado,
+        ];
+    }
+
+    // Suspende una empresa activa y registra al administrador.
     public function suspenderEmpresa(int $idEmpresa): array
     {
         try {
-            $idAdmin = self::exigirAdministrador();
+            $idAdmin = self::exigirAdministrador($this->pdo);
 
             $stmt = $this->pdo->prepare(
                 "EXEC dbo.sp_suspender_empresa
@@ -146,7 +215,138 @@ class AdminController
         }
     }
 
-    // Lista las zonas ordenadas por provincia, canton y nombre
+    // Reactiva una empresa suspendida cuyo propietario sigue activo.
+    public function reactivarEmpresa(int $idEmpresa, int $idAdmin): array
+    {
+        try {
+            $stmt = $this->pdo->prepare(
+                "UPDATE e
+                 SET estado = 'activa',
+                     id_admin_revision = :admin,
+                     fecha_revision = GETDATE()
+                 FROM empresas e
+                 INNER JOIN usuarios u ON u.id_usuario = e.id_usuario
+                 WHERE e.id_empresa = :empresa
+                   AND e.estado = 'suspendida'
+                   AND u.activo = 1"
+            );
+            $stmt->execute([
+                ':admin' => $idAdmin,
+                ':empresa' => $idEmpresa,
+            ]);
+
+            return $this->resultadoCambio(
+                $stmt->rowCount() > 0,
+                'La empresa debe estar suspendida y su propietario debe tener una cuenta activa.'
+            );
+        } catch (PDOException $e) {
+            return ['exito' => false, 'errores' => [$this->mensajeAmigable($e)]];
+        }
+    }
+
+    // Lista las cuentas para la gestión administrativa.
+    public function listarUsuarios(): array
+    {
+        return (new Usuario($this->pdo))->listarParaAdministracion();
+    }
+
+    // Desactiva una cuenta de cliente o empresa.
+    public function desactivarUsuario(int $idUsuario): array
+    {
+        try {
+            return $this->resultadoCambio(
+                (new Usuario($this->pdo))->desactivarCuenta($idUsuario),
+                'La cuenta no existe, ya está inactiva o es de administración.'
+            );
+        } catch (PDOException $e) {
+            return ['exito' => false, 'errores' => [$this->mensajeAmigable($e)]];
+        }
+    }
+
+    // Restablece el acceso de una cuenta inactiva de cliente o empresa.
+    public function reactivarUsuario(int $idUsuario, int $idAdmin): array
+    {
+        try {
+            return $this->resultadoCambio(
+                (new Usuario($this->pdo))->reactivarCuenta($idUsuario, $idAdmin),
+                'La cuenta no existe, ya está activa o es de administración.'
+            );
+        } catch (PDOException $e) {
+            return ['exito' => false, 'errores' => [$this->mensajeAmigable($e)]];
+        }
+    }
+
+    // Lista las reseñas que el administrador puede moderar.
+    public function listarResenas(): array
+    {
+        return (new Resena($this->pdo))->listarParaModeracion();
+    }
+
+    // Convierte la acción del formulario en un estado válido de la reseña.
+    public function moderarResena(int $idResena, string $accion): array
+    {
+        $estados = [
+            'ocultar' => 'oculta',
+            'mostrar' => 'visible',
+            'eliminar' => 'eliminada',
+        ];
+        $estado = $estados[$accion] ?? null;
+
+        if ($idResena <= 0 || $estado === null) {
+            return ['exito' => false, 'errores' => ['La acción indicada no es válida.']];
+        }
+
+        try {
+            return $this->resultadoCambio(
+                (new Resena($this->pdo))->cambiarEstadoModeracion($idResena, $estado),
+                'La reseña ya cambió de estado o fue eliminada.'
+            );
+        } catch (PDOException $e) {
+            return ['exito' => false, 'errores' => [$this->mensajeAmigable($e)]];
+        }
+    }
+
+    // Devuelve el resultado en el formato que usan los avisos del panel.
+    private function resultadoCambio(bool $cambio, string $error): array
+    {
+        return [
+            'exito' => $cambio,
+            'errores' => $cambio ? [] : [$error],
+        ];
+    }
+
+    // Retira la empresa del directorio y registra quién realizó la acción.
+    public function retirarEmpresa(int $idEmpresa, int $idAdmin): array
+    {
+        if ($idEmpresa <= 0) {
+            return ['exito' => false, 'errores' => ['La empresa indicada no es válida.']];
+        }
+
+        try {
+            $stmt = $this->pdo->prepare(
+                "UPDATE empresas
+                 SET estado = 'inactiva',
+                     id_admin_revision = :admin,
+                     fecha_revision = GETDATE()
+                 WHERE id_empresa = :empresa
+                   AND estado <> 'inactiva'"
+            );
+
+            $stmt->execute([
+                ':admin' => $idAdmin,
+                ':empresa' => $idEmpresa,
+            ]);
+
+            return $this->resultadoCambio(
+                $stmt->rowCount() > 0,
+                'La empresa no existe o ya fue retirada.'
+            );
+        } catch (PDOException $e) {
+            return ['exito' => false, 'errores' => [$this->mensajeAmigable($e)]];
+        }
+    }
+
+    // Lista las zonas ordenadas por provincia, cantón y nombre.
     public function listarZonas(): array
     {
         $stmt = $this->pdo->query(
@@ -158,7 +358,7 @@ class AdminController
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
-    // Localiza una zona por su identificador
+    // Localiza una zona por su identificador.
     public function obtenerZona(int $idZona): ?array
     {
         $stmt = $this->pdo->prepare(
@@ -200,7 +400,7 @@ class AdminController
         ];
     }
 
-    // Crea una zona nueva en el catalogo
+    // Crea una zona nueva en el catálogo.
     public function crearZona(array $datos): array
     {
         $validacion = $this->validarZona($datos);
@@ -272,7 +472,7 @@ class AdminController
         }
     }
 
-    // Elimina una zona si no está relacionada con empresas o tarifas
+    // Elimina una zona si no está relacionada con empresas o tarifas.
     public function eliminarZona(int $idZona): array
     {
         try {
@@ -298,7 +498,7 @@ class AdminController
         }
     }
 
-    // Traduce errores frecuentes de SQL Server a mensajes claros
+    // Traduce errores frecuentes de SQL Server a mensajes claros.
     private function mensajeAmigable(PDOException $e): string
     {
         $codigoSql = (int) ($e->errorInfo[1] ?? 0);

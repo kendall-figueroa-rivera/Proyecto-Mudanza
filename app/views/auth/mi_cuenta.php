@@ -12,7 +12,7 @@ session_start();
 require_once __DIR__ . '/../../../config/database.php';
 require_once __DIR__ . '/../../controllers/AuthController.php';
 
-$idUsuario = AuthController::exigirSesion();
+$idUsuario = AuthController::exigirSesion($pdo);
 
 // Menu del panel segun el rol de quien inicio sesion
 $navPorRol = [
@@ -83,6 +83,7 @@ $desde = $registro instanceof DateTimeInterface
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="../../../public/assets/css/estilos.css">
   <link rel="stylesheet" href="../../../public/assets/css/cliente.css">
+  <link rel="stylesheet" href="../../../public/assets/css/mi_cuenta.css">
 </head>
 <body>
 <?php require __DIR__ . '/../partials/' . $navPorRol[$rolSesion]; ?>
@@ -140,38 +141,52 @@ $desde = $registro instanceof DateTimeInterface
     </div>
 
     <div class="col-lg-6">
-      <form class="panel" method="POST" action="mi_cuenta.php" id="formContrasena" novalidate>
-        <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
-        <input type="hidden" name="accion" value="contrasena">
-        <h2>Cambiar contraseña</h2>
+      <section class="panel">
+        <h2>Contraseña</h2>
+        <p class="texto-ayuda">
+          Cámbiala cuando quieras. Si no recuerdas la actual,
+          <a href="recuperar.php">te enviamos un enlace por correo</a>.
+        </p>
 
-        <?php if (!empty($erroresContrasena)): ?>
-          <div class="alert alert-danger">
-            <?php foreach ($erroresContrasena as $e): ?><?= h($e) ?><br><?php endforeach; ?>
+        <?php // Si el cambio falló, el bloque queda abierto para mostrar los errores ?>
+        <details class="bloque-contrasena" id="detalleContrasena" <?= !empty($erroresContrasena) ? 'open' : '' ?>>
+          <summary class="btn btn-contorno">
+            <span class="al-abrir">Cambiar contraseña</span>
+            <span class="al-cerrar">Cancelar</span>
+          </summary>
+
+          <form method="POST" action="mi_cuenta.php" id="formContrasena" novalidate>
+            <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
+            <input type="hidden" name="accion" value="contrasena">
+              <?php if (!empty($erroresContrasena)): ?>
+            <div class="alert alert-danger">
+              <?php foreach ($erroresContrasena as $e): ?><?= h($e) ?><br><?php endforeach; ?>
+            </div>
+          <?php endif; ?>
+
+          <div class="mb-3">
+            <label class="form-label" for="password_actual">Contraseña actual</label>
+            <input class="form-control" type="password" id="password_actual" name="password_actual"
+                   autocomplete="current-password" required>
+            <div class="invalid-feedback">Escribe tu contraseña actual.</div>
           </div>
-        <?php endif; ?>
-
-        <div class="mb-3">
-          <label class="form-label" for="password_actual">Contraseña actual</label>
-          <input class="form-control" type="password" id="password_actual" name="password_actual"
-                 autocomplete="current-password" required>
-          <div class="invalid-feedback">Escribe tu contraseña actual.</div>
-        </div>
-        <div class="mb-3">
-          <label class="form-label" for="password_nueva">Contraseña nueva</label>
-          <input class="form-control" type="password" id="password_nueva" name="password_nueva"
-                 autocomplete="new-password" minlength="8" required>
-          <div class="form-text">Mínimo 8 caracteres.</div>
-          <div class="invalid-feedback">La contraseña nueva debe tener al menos 8 caracteres.</div>
-        </div>
-        <div class="mb-4">
-          <label class="form-label" for="password_confirmar">Confirmar contraseña nueva</label>
-          <input class="form-control" type="password" id="password_confirmar" name="password_confirmar"
-                 autocomplete="new-password" required>
-          <div class="invalid-feedback">La confirmación no coincide con la contraseña nueva.</div>
-        </div>
-        <button class="btn btn-mostaza" type="submit">Cambiar contraseña</button>
-      </form>
+          <div class="mb-3">
+            <label class="form-label" for="password_nueva">Contraseña nueva</label>
+            <input class="form-control" type="password" id="password_nueva" name="password_nueva"
+                   autocomplete="new-password" minlength="8" required>
+            <div class="form-text">Mínimo 8 caracteres.</div>
+            <div class="invalid-feedback">La contraseña nueva debe tener al menos 8 caracteres.</div>
+          </div>
+          <div class="mb-4">
+            <label class="form-label" for="password_confirmar">Confirmar contraseña nueva</label>
+            <input class="form-control" type="password" id="password_confirmar" name="password_confirmar"
+                   autocomplete="new-password" required>
+            <div class="invalid-feedback">La confirmación no coincide con la contraseña nueva.</div>
+          </div>
+          <button class="btn btn-mostaza" type="submit">Cambiar contraseña</button>
+          </form>
+        </details>
+      </section>
     </div>
   </div>
 </main>

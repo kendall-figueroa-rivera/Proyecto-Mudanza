@@ -2,7 +2,7 @@
 /**
  * Vista: dashboard.php
  * Modulo: Cliente
- * Responsable: [nombre del integrante]
+ * Responsable: Esteban Montero
  * Descripcion: Panel principal del cliente: proxima mudanza, contadores de
  *              proformas vigentes, solicitudes activas y mudanzas por
  *              calificar, y notificaciones recientes.
@@ -12,7 +12,7 @@ session_start();
 require_once __DIR__ . '/../../../config/database.php';
 require_once __DIR__ . '/../../controllers/ClienteController.php';
 
-$idCliente = ClienteController::exigirCliente();
+$idCliente = ClienteController::exigirCliente($pdo);
 $cliente   = new ClienteController($pdo);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST'

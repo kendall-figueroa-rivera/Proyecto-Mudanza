@@ -2,7 +2,7 @@
 /**
  * Vista: proforma.php
  * Modulo: Cliente
- * Responsable: [nombre del integrante]
+ * Responsable: Esteban Montero
  * Descripcion: Generacion de proformas conectada a sp_generar_proforma (RF-11).
  *              Sin parametros muestra el formulario (empresa, zona de origen y
  *              destino); con ?id=N muestra el detalle de una proforma del cliente.
@@ -13,7 +13,7 @@ session_start();
 require_once __DIR__ . '/../../../config/database.php';
 require_once __DIR__ . '/../../controllers/ClienteController.php';
 
-$idCliente = ClienteController::exigirCliente();
+$idCliente = ClienteController::exigirCliente($pdo);
 $cliente   = new ClienteController($pdo);
 $errores   = [];
 
