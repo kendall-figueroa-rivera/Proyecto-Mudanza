@@ -62,6 +62,7 @@ class Flota
         return $vehiculo ?: null;
     }
 
+    // Retorna el vehículo asociado a una placa o null si no existe
     public function obtenerPorPlaca(string $placa): ?array
     {
         $stmt = $this->pdo->prepare("SELECT id_vehiculo, id_empresa, activo FROM flota WHERE placa = :placa");
@@ -70,6 +71,7 @@ class Flota
         return $vehiculo ?: null;
     }
 
+    // Reactiva un vehículo de la empresa y retorna la cantidad de filas actualizadas
     public function reactivar(int $idEmpresa, int $idVehiculo, array $datos): int
     {
         $stmt = $this->pdo->prepare(

@@ -90,6 +90,7 @@ $(function () {
         const $campo = $(this);
         const $salida = $('#' + $campo.data('contador'));
         const maximo = parseInt($campo.attr('maxlength'), 10);
+        // Actualiza el contador de caracteres del campo
         function actualizar() {
             $salida.text($campo.val().length + ' / ' + maximo);
         }
