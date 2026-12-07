@@ -65,6 +65,7 @@ a { text-decoration-color: var(--mustard); text-underline-offset: 3px; }
   font-size: .95rem;
   padding: 6px 12px;
   border-bottom: 2px solid transparent;
+  white-space: nowrap; /* "Mi panel" no se parte en dos lineas */
 }
 .barra .nav-link:hover { border-bottom-color: var(--line); }
 .barra .nav-link.activo { border-bottom-color: var(--mustard); }
@@ -291,7 +292,15 @@ a { text-decoration-color: var(--mustard); text-underline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+/* Textos largos sin espacios (correos, direcciones) no deben desbordar la tarjeta */
+.boleto dd, .resena p, .panel p, .notificaciones li { overflow-wrap: anywhere; }
+
 @media (max-width: 575px) {
   .boleto { padding: 16px; }
   .monto { font-size: 1.5rem; }
+  .contador .numero { font-size: 2.4rem; }
+  .panel, .panel-oscuro { padding: 18px; }
+  /* En celular los botones de accion ocupan todo el ancho para tocarlos facil */
+  .boleto .btn, .boleto form { width: 100%; }
+  .tabla-tarifas { font-size: .85rem; }
 }

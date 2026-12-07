@@ -3,19 +3,45 @@
  * Archivo: AuthController.php
  * Modulo: Autenticacion
  * Responsable: Kendall Figueroa
- * Descripcion: Controla login, registro y el registro de auditoria de accesos.
- *              La recuperacion/cambio de contrasena se implementa en un
- *              incremento posterior (vistas recuperar.php y cambiar_contrasena.php
- *              ya existen como placeholder en el repositorio).
+ * Descripcion: Controla login, registro, el registro de auditoria de accesos
+ *              y la pagina "Mi cuenta" (editar datos y cambiar contrasena).
+ *              Tambien controla la recuperacion de contrasena por correo.
+ *              Las consultas a la base de datos viven en los modelos Usuario,
+ *              Rol, LoginAuditoria y TokenRecuperacion (app/models).
  */
+
+require_once __DIR__ . '/../models/Usuario.php';
+require_once __DIR__ . '/../models/Rol.php';
+require_once __DIR__ . '/../models/LoginAuditoria.php';
+require_once __DIR__ . '/../models/TokenRecuperacion.php';
+
+// Escapa texto para imprimirlo de forma segura dentro del HTML
+if (!function_exists('h')) {
+    function h($valor): string
+    {
+        return htmlspecialchars((string) ($valor ?? ''), ENT_QUOTES, 'UTF-8');
+    }
+}
 
 class AuthController
 {
+    // Minutos que dura un enlace de recuperacion y maximo de enlaces que se pueden pedir por hora
+    private const MINUTOS_VIGENCIA_ENLACE  = 30;
+    private const MAX_SOLICITUDES_POR_HORA = 3;
+
     private PDO $pdo;
+    private Usuario $usuarios;
+    private Rol $roles;
+    private LoginAuditoria $accesos;
+    private TokenRecuperacion $tokens;
 
     public function __construct(PDO $pdo)
     {
-        $this->pdo = $pdo;
+        $this->pdo      = $pdo;
+        $this->usuarios = new Usuario($pdo);
+        $this->roles    = new Rol($pdo);
+        $this->accesos  = new LoginAuditoria($pdo);
+        $this->tokens   = new TokenRecuperacion($pdo);
     }
 
     /**
@@ -33,50 +59,15 @@ class AuthController
         }
 
         try {
-            $idRol = $this->obtenerIdRol($datos['tipo_cuenta']);
-            $hash = password_hash($datos['password'], PASSWORD_DEFAULT);
+            $idRol = $this->roles->obtenerIdPorNombre($datos['tipo_cuenta']);
+            $hash  = password_hash($datos['password'], PASSWORD_DEFAULT);
 
-            $this->pdo->beginTransaction();
+            // El modelo crea el usuario (sp_registrar_usuario) y, si es empresa, su registro pendiente
+            $idUsuario = $this->usuarios->registrarCuenta($idRol, $datos, $hash);
 
-            // Llama al procedimiento almacenado creado por el modulo de base de datos
-            $stmt = $this->pdo->prepare(
-                "EXEC sp_registrar_usuario
-                    @id_rol = :id_rol,
-                    @nombre = :nombre,
-                    @correo = :correo,
-                    @password_hash = :password_hash,
-                    @telefono = :telefono"
-            );
-            $stmt->execute([
-                ':id_rol'        => $idRol,
-                ':nombre'        => $datos['nombre'],
-                ':correo'        => $datos['correo'],
-                ':password_hash' => $hash,
-                ':telefono'      => $datos['telefono'] !== '' ? $datos['telefono'] : null,
-            ]);
-            $fila = $stmt->fetch(PDO::FETCH_ASSOC);
-            $idUsuario = (int) $fila['id_usuario'];
-
-            if ($datos['tipo_cuenta'] === 'empresa') {
-                // Estado "pendiente": requiere aprobacion del administrador (RF-21)
-                $stmtEmpresa = $this->pdo->prepare(
-                    "INSERT INTO empresas (id_usuario, nombre_comercial, identificacion, estado)
-                     VALUES (:id_usuario, :nombre_comercial, :identificacion, 'pendiente')"
-                );
-                $stmtEmpresa->execute([
-                    ':id_usuario'       => $idUsuario,
-                    ':nombre_comercial' => $datos['nombre_comercial'],
-                    ':identificacion'   => $datos['identificacion'],
-                ]);
-            }
-
-            $this->pdo->commit();
             return ['exito' => true, 'id_usuario' => $idUsuario];
 
         } catch (PDOException $e) {
-            if ($this->pdo->inTransaction()) {
-                $this->pdo->rollBack();
-            }
             return ['exito' => false, 'errores' => [$this->mensajeAmigable($e)]];
         }
     }
@@ -89,20 +80,13 @@ class AuthController
     {
         $ip = $_SERVER['REMOTE_ADDR'] ?? null;
 
-        $stmt = $this->pdo->prepare(
-            "SELECT u.id_usuario, u.nombre, u.password_hash, u.activo, r.nombre AS rol
-             FROM usuarios u
-             INNER JOIN roles r ON r.id_rol = u.id_rol
-             WHERE u.correo = :correo"
-        );
-        $stmt->execute([':correo' => $correo]);
-        $usuario = $stmt->fetch(PDO::FETCH_ASSOC);
+        $usuario = $this->usuarios->buscarParaLogin($correo);
 
         $exitoso = $usuario
             && (bool) $usuario['activo']
             && password_verify($password, $usuario['password_hash']);
 
-        $this->registrarAuditoria($usuario['id_usuario'] ?? null, $correo, $exitoso, $ip);
+        $this->accesos->registrar($usuario['id_usuario'] ?? null, $correo, $exitoso, $ip);
 
         if (!$exitoso) {
             return ['exito' => false, 'errores' => ['Correo o contraseña incorrectos.']];
@@ -122,6 +106,278 @@ class AuthController
         if (session_status() === PHP_SESSION_ACTIVE) {
             session_destroy();
         }
+    }
+
+    // --- Sesion, seguridad y avisos (misma convencion que los demas controladores) ---
+
+    // Redirige al login si no hay sesion iniciada; retorna el id del usuario
+        // Comprueba que la cuenta siga activa y tenga acceso al panel solicitado.
+    public static function exigirSesion(
+        PDO $pdo,
+        string $rutaLogin = 'login.php',
+        ?string $rolRequerido = null
+    ): int {
+        $idUsuario = (int) ($_SESSION['id_usuario'] ?? 0);
+        $usuario = $idUsuario > 0 ? (new Usuario($pdo))->buscarPorId($idUsuario) : null;
+
+        if (!$usuario || !(bool) $usuario['activo']) {
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                $_SESSION = [];
+                session_destroy();
+            }
+
+            header('Location: ' . $rutaLogin);
+            exit;
+        }
+
+        if ($rolRequerido !== null && $usuario['rol'] !== $rolRequerido) {
+            header('Location: ' . $rutaLogin);
+            exit;
+        }
+
+        return $idUsuario;
+    }
+
+    // Genera (una vez por sesion) el token que protege los formularios POST
+    public static function tokenCsrf(): string
+    {
+        if (empty($_SESSION['csrf'])) {
+            $_SESSION['csrf'] = bin2hex(random_bytes(32));
+        }
+
+        return $_SESSION['csrf'];
+    }
+
+    // Compara el token recibido con el de la sesion; retorna true si coincide
+    public static function validarCsrf(?string $token): bool
+    {
+        return is_string($token) && hash_equals($_SESSION['csrf'] ?? '', $token);
+    }
+
+    // Guarda un mensaje para mostrarlo despues de una redireccion
+    public static function guardarAviso(string $tipo, string $texto): void
+    {
+        $_SESSION['aviso'] = ['tipo' => $tipo, 'texto' => $texto];
+    }
+
+    // Retorna y borra el mensaje pendiente de mostrar (o null si no hay)
+    public static function tomarAviso(): ?array
+    {
+        $aviso = $_SESSION['aviso'] ?? null;
+        unset($_SESSION['aviso']);
+
+        return $aviso;
+    }
+
+    // --- Mi cuenta ---
+
+    // Retorna los datos del usuario con sesion iniciada (o null si no existe)
+    public function obtenerUsuario(int $idUsuario): ?array
+    {
+        return $this->usuarios->buscarPorId($idUsuario);
+    }
+
+    // Valida y guarda el nombre y el telefono; actualiza el nombre guardado en la sesion
+    public function actualizarPerfil(int $idUsuario, array $datos): array
+    {
+        $nombre   = trim($datos['nombre'] ?? '');
+        $telefono = trim($datos['telefono'] ?? '');
+        $errores  = [];
+
+        if ($nombre === '' || mb_strlen($nombre) > 100) {
+            $errores[] = 'Escribe tu nombre (máximo 100 caracteres).';
+        }
+        if ($telefono !== '' && !preg_match('/^[0-9+\-\s]{8,20}$/', $telefono)) {
+            $errores[] = 'El teléfono solo puede tener números, espacios, + y guiones (8 a 20 caracteres).';
+        }
+        if (!empty($errores)) {
+            return ['exito' => false, 'errores' => $errores];
+        }
+
+        try {
+            $this->usuarios->actualizarPerfil(
+                $idUsuario,
+                $nombre,
+                $telefono !== '' ? $telefono : null
+            );
+            $_SESSION['nombre'] = $nombre;
+
+            return ['exito' => true];
+        } catch (PDOException $e) {
+            return ['exito' => false, 'errores' => ['Ocurrió un error al guardar tus datos. Intenta de nuevo.']];
+        }
+    }
+
+    // Cambia la contrasena: exige la actual, una nueva de 8+ caracteres y su confirmacion
+    public function cambiarContrasena(int $idUsuario, array $datos): array
+    {
+        $actual    = (string) ($datos['password_actual'] ?? '');
+        $nueva     = (string) ($datos['password_nueva'] ?? '');
+        $confirmar = (string) ($datos['password_confirmar'] ?? '');
+        $errores   = [];
+
+        if ($actual === '') {
+            $errores[] = 'Escribe tu contraseña actual.';
+        }
+        if (strlen($nueva) < 8) {
+            $errores[] = 'La contraseña nueva debe tener al menos 8 caracteres.';
+        }
+        if ($nueva !== $confirmar) {
+            $errores[] = 'La confirmación no coincide con la contraseña nueva.';
+        }
+        if ($actual !== '' && $nueva === $actual) {
+            $errores[] = 'La contraseña nueva debe ser distinta de la actual.';
+        }
+        if (!empty($errores)) {
+            return ['exito' => false, 'errores' => $errores];
+        }
+
+        try {
+            $hash = $this->usuarios->obtenerHash($idUsuario);
+
+            if ($hash === null || !password_verify($actual, $hash)) {
+                return ['exito' => false, 'errores' => ['La contraseña actual no es correcta.']];
+            }
+
+            $this->usuarios->actualizarContrasena($idUsuario, password_hash($nueva, PASSWORD_DEFAULT));
+            session_regenerate_id(true);
+
+            return ['exito' => true];
+        } catch (PDOException $e) {
+            return ['exito' => false, 'errores' => ['Ocurrió un error al cambiar la contraseña. Intenta de nuevo.']];
+        }
+    }
+
+    // --- Recuperacion de contrasena ---
+
+    /**
+     * Genera un enlace de recuperacion y lo envia por correo. Siempre responde lo
+     * mismo exista o no el correo, para no revelar que correos estan registrados.
+     * Retorna ['exito' => bool, 'errores' => [...], 'enlace_local' => ?string]; el
+     * enlace_local solo viene con valor si el correo no se pudo enviar Y la peticion
+     * viene de este mismo equipo (127.0.0.1), para poder probar sin servidor de correo.
+     */
+    public function solicitarRecuperacion(string $correo): array
+    {
+        $correo = trim($correo);
+        if (!filter_var($correo, FILTER_VALIDATE_EMAIL)) {
+            return ['exito' => false, 'errores' => ['Ingresá un correo con formato válido.'], 'enlace_local' => null];
+        }
+
+        $enlaceLocal = null;
+
+        try {
+            $usuario = $this->usuarios->buscarPorCorreo($correo);
+
+            if ($usuario && (bool) $usuario['activo']) {
+                $idUsuario = (int) $usuario['id_usuario'];
+                $ahora     = time();
+
+                // Limite por hora, para que no se use para inundar de correos a una persona
+                $recientes = $this->tokens->contarCreadosDesde($idUsuario, self::fechaIso($ahora - 3600));
+
+                if ($recientes < self::MAX_SOLICITUDES_POR_HORA) {
+                    $token = bin2hex(random_bytes(32));
+
+                    // Un enlace nuevo deja sin efecto los anteriores; solo se guarda el hash del token
+                    $this->tokens->invalidarPendientes($idUsuario);
+                    $this->tokens->crear(
+                        $idUsuario,
+                        TokenRecuperacion::hashear($token),
+                        self::fechaIso($ahora),
+                        self::fechaIso($ahora + self::MINUTOS_VIGENCIA_ENLACE * 60)
+                    );
+
+                    $enlace = self::urlBase() . '/app/views/auth/restablecer.php?token=' . $token;
+
+                    if (!$this->enviarCorreoRecuperacion($usuario, $enlace)) {
+                        error_log('[MudaConecta] No se pudo enviar el correo de recuperacion a ' . $correo
+                            . '. Enlace: ' . $enlace);
+                        if (self::esPeticionLocal()) {
+                            $enlaceLocal = $enlace;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable $e) {
+            // Un error interno no debe delatar si el correo existe: se registra y se responde igual
+            error_log('[MudaConecta] Error al solicitar la recuperacion de contrasena: ' . $e->getMessage());
+        }
+
+        return ['exito' => true, 'errores' => [], 'enlace_local' => $enlaceLocal];
+    }
+
+    // Retorna los datos del usuario dueno del token si el enlace es valido (existe, sin usar, vigente y cuenta activa); si no, null
+    public function validarTokenRecuperacion(string $token): ?array
+    {
+        if (!preg_match('/^[0-9a-f]{64}$/', $token)) {
+            return null;
+        }
+
+        try {
+            $fila = $this->tokens->buscarSinUsar(TokenRecuperacion::hashear($token));
+        } catch (PDOException $e) {
+            return null;
+        }
+
+        if (!$fila || !(bool) $fila['activo'] || self::aTimestamp($fila['fecha_expiracion']) < time()) {
+            return null;
+        }
+
+        return $fila;
+    }
+
+    // Cambia la contrasena con un enlace valido; el enlace sirve una sola vez
+    public function restablecerContrasena(string $token, string $nueva, string $confirmar): array
+    {
+        $errores = [];
+        if (strlen($nueva) < 8) {
+            $errores[] = 'La contraseña debe tener al menos 8 caracteres.';
+        }
+        if ($nueva !== $confirmar) {
+            $errores[] = 'Las contraseñas no coinciden.';
+        }
+        if (!empty($errores)) {
+            return ['exito' => false, 'errores' => $errores, 'enlace_invalido' => false];
+        }
+
+        $fila = $this->validarTokenRecuperacion($token);
+        if (!$fila) {
+            return ['exito' => false, 'errores' => ['El enlace no es válido o ya venció. Pedí uno nuevo.'], 'enlace_invalido' => true];
+        }
+
+        try {
+            $this->pdo->beginTransaction();
+
+            // Si otra peticion ya uso este enlace, no se cambia nada
+            if (!$this->tokens->marcarUsado((int) $fila['id_token'])) {
+                $this->pdo->rollBack();
+
+                return ['exito' => false, 'errores' => ['El enlace no es válido o ya venció. Pedí uno nuevo.'], 'enlace_invalido' => true];
+            }
+
+            $this->usuarios->actualizarContrasena((int) $fila['id_usuario'], password_hash($nueva, PASSWORD_DEFAULT));
+            $this->tokens->invalidarPendientes((int) $fila['id_usuario']);
+
+            $this->pdo->commit();
+        } catch (PDOException $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+
+            return ['exito' => false, 'errores' => ['Ocurrió un error al cambiar la contraseña. Intentá de nuevo.'], 'enlace_invalido' => false];
+        }
+
+        // Aviso de seguridad: si no fue la persona, sabe que debe actuar (no es critico si falla)
+        $this->enviarCorreo(
+            $fila['correo'],
+            'Tu contraseña de MudaConecta fue cambiada',
+            '<p>Hola, ' . h($fila['nombre']) . ':</p>'
+            . '<p>La contraseña de tu cuenta de MudaConecta se acaba de cambiar. '
+            . 'Si no fuiste vos, pedí un enlace nuevo para recuperarla y revisá tu correo.</p>'
+        );
+
+        return ['exito' => true, 'errores' => [], 'enlace_invalido' => false];
     }
 
     // --- Metodos de apoyo (privados) ---
@@ -157,45 +413,94 @@ class AuthController
         return $errores;
     }
 
-    private function obtenerIdRol(string $nombreRol): int
-    {
-        $stmt = $this->pdo->prepare("SELECT id_rol FROM roles WHERE nombre = :nombre");
-        $stmt->execute([':nombre' => $nombreRol]);
-        $fila = $stmt->fetch(PDO::FETCH_ASSOC);
-
-        if (!$fila) {
-            throw new RuntimeException("El rol '$nombreRol' no existe en la tabla roles.");
-        }
-
-        return (int) $fila['id_rol'];
-    }
-
-    private function registrarAuditoria(?int $idUsuario, string $correo, bool $exitoso, ?string $ip): void
-    {
-        $stmt = $this->pdo->prepare(
-            "INSERT INTO login_auditoria (id_usuario, correo_intentado, exitoso, ip_origen)
-             VALUES (:id_usuario, :correo, :exitoso, :ip)"
-        );
-        $stmt->execute([
-            ':id_usuario' => $idUsuario,
-            ':correo'     => $correo,
-            ':exitoso'    => $exitoso ? 1 : 0,
-            ':ip'         => $ip,
-        ]);
-    }
-
+    // Traduce los errores de SQL Server a mensajes claros. El numero del error (por ejemplo el 50002
+    // de un THROW) viene en errorInfo[1]; el texto del mensaje NO lo incluye.
     private function mensajeAmigable(PDOException $e): string
     {
-        $msg = $e->getMessage();
+        $codigo = (int) ($e->errorInfo[1] ?? 0);
+        $msg    = $e->getMessage();
 
-        // Traduce los codigos THROW definidos en sp_registrar_usuario
-        if (str_contains($msg, '50002')) {
+        // THROW definidos en sp_registrar_usuario (con respaldo por el texto, por si el driver no llena errorInfo)
+        if ($codigo === 50002 || str_contains($msg, 'El correo ya está registrado')) {
             return 'El correo ya se encuentra registrado.';
         }
-        if (str_contains($msg, '50001')) {
+        if ($codigo === 50001 || str_contains($msg, 'El rol indicado no existe')) {
             return 'El rol indicado no existe.';
         }
 
+        // Llave unica repetida (2627 o 2601): la cedula juridica ya existe, o dos personas se registraron a la vez
+        if ($codigo === 2627 || $codigo === 2601) {
+            if (str_contains($msg, 'empresas')) {
+                return 'La identificación (cédula jurídica) ya está registrada.';
+            }
+
+            return 'El correo ya se encuentra registrado.';
+        }
+
         return 'Ocurrió un error al procesar la solicitud. Intenta de nuevo.';
+    }
+
+    // Envia el correo con el enlace para restablecer la contrasena; retorna false si no se pudo enviar
+    private function enviarCorreoRecuperacion(array $usuario, string $enlace): bool
+    {
+        $html = '<p>Hola, ' . h($usuario['nombre']) . ':</p>'
+            . '<p>Recibimos una solicitud para restablecer la contraseña de tu cuenta de MudaConecta. '
+            . 'Hacé clic en el siguiente enlace para crear una nueva. El enlace vence en '
+            . self::MINUTOS_VIGENCIA_ENLACE . ' minutos y solo se puede usar una vez:</p>'
+            . '<p><a href="' . h($enlace) . '">Restablecer mi contraseña</a></p>'
+            . '<p>Si no fuiste vos, ignorá este mensaje: tu contraseña no cambia.</p>';
+
+        return $this->enviarCorreo($usuario['correo'], 'Recuperá tu contraseña de MudaConecta', $html);
+    }
+
+    // Envia un correo con el servicio Mailer (app/services/Mailer.php); false si no existe o falla
+    private function enviarCorreo(string $para, string $asunto, string $html): bool
+    {
+        $ruta = __DIR__ . '/../services/Mailer.php';
+        if (!class_exists('Mailer', false) && is_file($ruta)) {
+            require_once $ruta;
+        }
+        if (!class_exists('Mailer', false)) {
+            return false;
+        }
+
+        try {
+            return (bool) Mailer::enviar($para, $asunto, $html);
+        } catch (Throwable $e) {
+            error_log('[MudaConecta] Error del servicio de correo: ' . $e->getMessage());
+
+            return false;
+        }
+    }
+
+    // Direccion base del proyecto, tomada de config/app.php (nunca de la peticion, para que no se pueda falsificar)
+    private static function urlBase(): string
+    {
+        $config = is_file(__DIR__ . '/../../config/app.php') ? include __DIR__ . '/../../config/app.php' : [];
+        $base   = is_array($config) ? (string) ($config['base_url'] ?? '') : '';
+
+        return rtrim($base !== '' ? $base : 'http://localhost/Proyecto-Mudanza', '/');
+    }
+
+    // Indica si la peticion viene de este mismo equipo
+    private static function esPeticionLocal(): bool
+    {
+        return in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true);
+    }
+
+    // Fecha en formato ISO 8601 (AAAA-MM-DDTHH:MM:SS), el que SQL Server entiende en cualquier idioma
+    private static function fechaIso(int $marcaDeTiempo): string
+    {
+        return date('Y-m-d\TH:i:s', $marcaDeTiempo);
+    }
+
+    // Convierte una fecha leida de la base (texto u objeto DateTime) a marca de tiempo
+    private static function aTimestamp($fecha): int
+    {
+        if ($fecha instanceof DateTimeInterface) {
+            return $fecha->getTimestamp();
+        }
+
+        return (int) strtotime((string) $fecha);
     }
 }

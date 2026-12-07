@@ -2,7 +2,7 @@
 /**
  * Archivo: ClienteController.php
  * Modulo: Cliente
- * Responsable: [nombre del integrante]
+ * Responsable: Esteban Montero
  * Descripcion: Controla la busqueda y directorio de empresas (RF-09, RF-10),
  *              la generacion y consulta de proformas (RF-11, RF-12, RF-13),
  *              las solicitudes de servicio y su cancelacion (RF-14, RF-15),
@@ -11,7 +11,18 @@
  *              Las operaciones principales usan los procedimientos almacenados
  *              sp_generar_proforma, sp_crear_solicitud y
  *              sp_calcular_calificacion_promedio.
+ *              Las consultas viven en los modelos Proforma, Solicitud, Resena,
+ *              Notificacion y Empresa; los correos se envian con Mailer.
  */
+
+require_once __DIR__ . '/AuthController.php';
+require_once __DIR__ . '/../models/Empresa.php';
+require_once __DIR__ . '/../models/Tarifa.php';
+require_once __DIR__ . '/../models/Proforma.php';
+require_once __DIR__ . '/../models/Solicitud.php';
+require_once __DIR__ . '/../models/Resena.php';
+require_once __DIR__ . '/../models/Notificacion.php';
+require_once __DIR__ . '/../services/Mailer.php';
 
 // Escapa texto para imprimirlo de forma segura dentro del HTML
 if (!function_exists('h')) {
@@ -54,10 +65,23 @@ class ClienteController
     ];
 
     private PDO $pdo;
+    private Empresa $empresaModel;
+    private Tarifa $tarifaModel;
+    private Proforma $proformaModel;
+    private Solicitud $solicitudModel;
+    private Resena $resenaModel;
+    private Notificacion $notificacionModel;
 
+    // Recibe la conexion compartida e inicializa los modelos del modulo
     public function __construct(PDO $pdo)
     {
-        $this->pdo = $pdo;
+        $this->pdo               = $pdo;
+        $this->empresaModel      = new Empresa($pdo);
+        $this->tarifaModel       = new Tarifa($pdo);
+        $this->proformaModel     = new Proforma($pdo);
+        $this->solicitudModel    = new Solicitud($pdo);
+        $this->resenaModel       = new Resena($pdo);
+        $this->notificacionModel = new Notificacion($pdo);
     }
 
     /* =========================================================
@@ -65,13 +89,9 @@ class ClienteController
      * ========================================================= */
 
     // Redirige al login si no hay una sesion de cliente activa; retorna el id del cliente
-    public static function exigirCliente(): int
+    public static function exigirCliente(PDO $pdo): int
     {
-        if (!isset($_SESSION['id_usuario']) || ($_SESSION['rol'] ?? '') !== 'cliente') {
-            header('Location: ../auth/login.php');
-            exit;
-        }
-        return (int) $_SESSION['id_usuario'];
+        return AuthController::exigirSesion($pdo, '../auth/login.php', 'cliente');
     }
 
     // Indica si la persona que navega es un cliente con sesion iniciada
@@ -116,70 +136,18 @@ class ClienteController
     // Retorna todas las zonas de cobertura ordenadas por provincia y nombre
     public function listarZonas(): array
     {
-        $stmt = $this->pdo->query(
-            "SELECT id_zona, nombre, provincia, canton
-             FROM zonas_cobertura
-             ORDER BY provincia, nombre"
-        );
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return $this->tarifaModel->listarZonas();
     }
 
     // Busca empresas activas por nombre, zona de origen/destino (texto) y calificacion minima
     public function buscarEmpresas(array $filtros): array
     {
-        $nombre  = trim($filtros['nombre'] ?? '');
-        $origen  = trim($filtros['origen'] ?? '');
-        $destino = trim($filtros['destino'] ?? '');
-        $minimo  = (int) ($filtros['calificacion'] ?? 0);
-
-        $sql = "SELECT e.id_empresa, e.nombre_comercial, e.descripcion, e.telefono,
-                       ISNULL(r.promedio, 0) AS promedio, ISNULL(r.total, 0) AS total_resenas,
-                       z.zonas
-                FROM empresas e
-                OUTER APPLY (
-                    SELECT CAST(AVG(CAST(calificacion AS DECIMAL(4,2))) AS DECIMAL(3,2)) AS promedio,
-                           COUNT(*) AS total
-                    FROM resenas
-                    WHERE id_empresa = e.id_empresa AND estado = 'visible'
-                ) r
-                OUTER APPLY (
-                    SELECT STRING_AGG(zc.nombre, ', ') AS zonas
-                    FROM empresa_zona ez
-                    INNER JOIN zonas_cobertura zc ON zc.id_zona = ez.id_zona
-                    WHERE ez.id_empresa = e.id_empresa
-                ) z
-                WHERE e.estado = 'activa'";
-        $params = [];
-
-        if ($nombre !== '') {
-            $sql .= " AND e.nombre_comercial LIKE :nombre";
-            $params[':nombre'] = '%' . $nombre . '%';
-        }
-        // Cada filtro de zona usa parametros con nombre distinto (sqlsrv no permite repetirlos)
-        foreach (['origen' => $origen, 'destino' => $destino] as $clave => $texto) {
-            if ($texto === '') {
-                continue;
-            }
-            $sql .= " AND EXISTS (
-                        SELECT 1 FROM empresa_zona ez2
-                        INNER JOIN zonas_cobertura z2 ON z2.id_zona = ez2.id_zona
-                        WHERE ez2.id_empresa = e.id_empresa
-                          AND (z2.nombre LIKE :{$clave}_n OR z2.provincia LIKE :{$clave}_p
-                               OR z2.canton LIKE :{$clave}_c))";
-            $params[":{$clave}_n"] = '%' . $texto . '%';
-            $params[":{$clave}_p"] = '%' . $texto . '%';
-            $params[":{$clave}_c"] = '%' . $texto . '%';
-        }
-        if ($minimo >= 1 && $minimo <= 5) {
-            $sql .= " AND ISNULL(r.promedio, 0) >= :minimo";
-            $params[':minimo'] = $minimo;
-        }
-
-        $sql .= " ORDER BY ISNULL(r.promedio, 0) DESC, e.nombre_comercial";
-
-        $stmt = $this->pdo->prepare($sql);
-        $stmt->execute($params);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return $this->empresaModel->buscarActivas(
+            trim($filtros['nombre'] ?? ''),
+            trim($filtros['origen'] ?? ''),
+            trim($filtros['destino'] ?? ''),
+            (int) ($filtros['calificacion'] ?? 0)
+        );
     }
 
     // Busca empresas con tarifa activa para una ruta exacta y retorna el monto estimado
@@ -188,122 +156,58 @@ class ClienteController
         if ($idZonaOrigen <= 0 || $idZonaDestino <= 0) {
             return [];
         }
-
-        $ordenSql = $orden === 'calificacion'
-            ? 'ISNULL(r.promedio, 0) DESC, monto_estimado'
-            : 'monto_estimado, ISNULL(r.promedio, 0) DESC';
-
-        $stmt = $this->pdo->prepare(
-            "SELECT e.id_empresa, e.nombre_comercial, e.descripcion,
-                    t.distancia_km, t.precio_base, t.precio_por_km,
-                    (t.precio_base + t.precio_por_km * t.distancia_km) AS monto_estimado,
-                    ISNULL(r.promedio, 0) AS promedio, ISNULL(r.total, 0) AS total_resenas
-             FROM tarifas t
-             INNER JOIN empresas e ON e.id_empresa = t.id_empresa
-             OUTER APPLY (
-                 SELECT CAST(AVG(CAST(calificacion AS DECIMAL(4,2))) AS DECIMAL(3,2)) AS promedio,
-                        COUNT(*) AS total
-                 FROM resenas
-                 WHERE id_empresa = e.id_empresa AND estado = 'visible'
-             ) r
-             WHERE t.activo = 1
-               AND e.estado = 'activa'
-               AND t.id_zona_origen = :origen
-               AND t.id_zona_destino = :destino
-             ORDER BY $ordenSql"
-        );
-        $stmt->execute([':origen' => $idZonaOrigen, ':destino' => $idZonaDestino]);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return $this->empresaModel->buscarPorRuta($idZonaOrigen, $idZonaDestino, $orden);
     }
 
     // Retorna los datos de una empresa activa, o null si no existe o no esta activa
     public function obtenerEmpresa(int $idEmpresa): ?array
     {
-        $stmt = $this->pdo->prepare(
-            "SELECT e.id_empresa, e.nombre_comercial, e.descripcion, e.telefono,
-                    e.direccion, e.fecha_registro, u.correo
-             FROM empresas e
-             INNER JOIN usuarios u ON u.id_usuario = e.id_usuario
-             WHERE e.id_empresa = :id AND e.estado = 'activa'"
-        );
-        $stmt->execute([':id' => $idEmpresa]);
-        $empresa = $stmt->fetch(PDO::FETCH_ASSOC);
-        return $empresa ?: null;
+        return $this->empresaModel->obtenerActiva($idEmpresa);
     }
 
     // Retorna el promedio y total de resenas de una empresa usando sp_calcular_calificacion_promedio
     public function obtenerCalificacion(int $idEmpresa): array
     {
-        $stmt = $this->pdo->prepare("EXEC sp_calcular_calificacion_promedio @id_empresa = :id");
-        $stmt->execute([':id' => $idEmpresa]);
-        $fila = $stmt->fetch(PDO::FETCH_ASSOC);
-
-        if ($fila === false) {
-            throw new RuntimeException('No se pudo obtener la calificación de la empresa.');
+        // Si el procedimiento falla, el perfil publico sigue funcionando y muestra 0 estrellas
+        try {
+            return $this->resenaModel->calcularPromedio($idEmpresa);
+        } catch (PDOException $e) {
+            return ['promedio' => 0.0, 'total_resenas' => 0];
         }
-
-        return [
-            'promedio'      => (float) $fila['promedio'],
-            'total_resenas' => (int) $fila['total_resenas'],
-        ];
     }
 
     // Retorna las zonas donde trabaja una empresa
     public function obtenerZonasEmpresa(int $idEmpresa): array
     {
-        $stmt = $this->pdo->prepare(
-            "SELECT z.id_zona, z.nombre, z.provincia, z.canton
-             FROM empresa_zona ez
-             INNER JOIN zonas_cobertura z ON z.id_zona = ez.id_zona
-             WHERE ez.id_empresa = :id
-             ORDER BY z.provincia, z.nombre"
-        );
-        $stmt->execute([':id' => $idEmpresa]);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return $this->empresaModel->listarZonasDeEmpresa($idEmpresa);
     }
 
     // Retorna las rutas con tarifa activa de una empresa, con su precio estimado
     public function obtenerTarifasEmpresa(int $idEmpresa): array
     {
-        $stmt = $this->pdo->prepare(
-            "SELECT t.id_zona_origen, t.id_zona_destino,
-                    zo.nombre AS zona_origen, zd.nombre AS zona_destino,
-                    t.distancia_km, t.precio_base, t.precio_por_km,
-                    (t.precio_base + t.precio_por_km * t.distancia_km) AS monto_estimado
-             FROM tarifas t
-             INNER JOIN zonas_cobertura zo ON zo.id_zona = t.id_zona_origen
-             INNER JOIN zonas_cobertura zd ON zd.id_zona = t.id_zona_destino
-             WHERE t.id_empresa = :id AND t.activo = 1
-             ORDER BY zo.nombre, zd.nombre"
-        );
-        $stmt->execute([':id' => $idEmpresa]);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return $this->empresaModel->listarTarifasPublicas($idEmpresa);
     }
 
     // Retorna las resenas visibles de una empresa, de la mas reciente a la mas antigua
     public function obtenerResenasEmpresa(int $idEmpresa): array
     {
-        $stmt = $this->pdo->prepare(
-            "SELECT r.calificacion, r.comentario, r.fecha, u.nombre AS cliente
-             FROM resenas r
-             INNER JOIN usuarios u ON u.id_usuario = r.id_cliente
-             WHERE r.id_empresa = :id AND r.estado = 'visible'
-             ORDER BY r.fecha DESC"
-        );
-        $stmt->execute([':id' => $idEmpresa]);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return $this->resenaModel->listarVisiblesPorEmpresa($idEmpresa);
     }
 
     // Retorna las empresas activas (id y nombre) para el selector de la proforma
     public function listarEmpresasActivas(): array
     {
-        $stmt = $this->pdo->query(
-            "SELECT id_empresa, nombre_comercial
-             FROM empresas
-             WHERE estado = 'activa'
-             ORDER BY nombre_comercial"
-        );
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return $this->empresaModel->listarActivas();
+    }
+
+    // Retorna las rutas con tarifa activa agrupadas por empresa: [id_empresa => [[origen, destino], ...]]
+    public function listarRutasPorEmpresa(): array
+    {
+        $rutas = [];
+        foreach ($this->empresaModel->listarRutasActivas() as $r) {
+            $rutas[(int) $r['id_empresa']][] = [(int) $r['id_zona_origen'], (int) $r['id_zona_destino']];
+        }
+        return $rutas;
     }
 
     /* =========================================================
@@ -332,21 +236,8 @@ class ClienteController
         }
 
         try {
-            $stmt = $this->pdo->prepare(
-                "EXEC sp_generar_proforma
-                    @id_cliente = :cliente,
-                    @id_empresa = :empresa,
-                    @id_zona_origen = :origen,
-                    @id_zona_destino = :destino"
-            );
-            $stmt->execute([
-                ':cliente' => $idCliente,
-                ':empresa' => $idEmpresa,
-                ':origen'  => $origen,
-                ':destino' => $destino,
-            ]);
-            $fila = $stmt->fetch(PDO::FETCH_ASSOC);
-            return ['exito' => true, 'id_proforma' => (int) $fila['id_proforma']];
+            $idProforma = $this->proformaModel->generar($idCliente, $idEmpresa, $origen, $destino);
+            return ['exito' => true, 'id_proforma' => $idProforma];
         } catch (PDOException $e) {
             return ['exito' => false, 'errores' => [$this->mensajeAmigable($e)]];
         }
@@ -355,78 +246,22 @@ class ClienteController
     // Marca como vencidas las proformas vigentes del cliente que ya pasaron su plazo (RF-13)
     public function marcarProformasVencidas(int $idCliente): void
     {
-        // Los dias van escritos en el SQL (no como parametro) porque PDO los enviaria
-        // como texto y SQL Server no permite operar DATEADD con texto. Es seguro porque
-        // es una constante entera de la clase, nunca un dato del usuario.
-        $dias = (int) self::DIAS_VIGENCIA_PROFORMA;
-        $stmt = $this->pdo->prepare(
-            "UPDATE proformas
-             SET estado = 'vencida'
-             WHERE id_cliente = :cliente
-               AND estado = 'vigente'
-               AND fecha_generacion < DATEADD(DAY, -$dias, GETDATE())"
-        );
-        $stmt->execute([':cliente' => $idCliente]);
+        $this->proformaModel->marcarVencidas($idCliente, self::DIAS_VIGENCIA_PROFORMA);
     }
 
     // Retorna una proforma del cliente con los nombres de empresa y zonas, o null
     public function obtenerProforma(int $idCliente, int $idProforma): ?array
     {
         $this->marcarProformasVencidas($idCliente);
-        $dias = (int) self::DIAS_VIGENCIA_PROFORMA;
-
-        $stmt = $this->pdo->prepare(
-            "SELECT p.id_proforma, p.id_empresa, p.distancia_km, p.monto_total, p.estado,
-                    p.fecha_generacion, e.nombre_comercial,
-                    zo.nombre AS zona_origen, zo.provincia AS provincia_origen,
-                    zd.nombre AS zona_destino, zd.provincia AS provincia_destino,
-                    t.precio_base, t.precio_por_km,
-                    DATEADD(DAY, $dias, p.fecha_generacion) AS fecha_vence,
-                    s.id_solicitud
-             FROM proformas p
-             INNER JOIN empresas e ON e.id_empresa = p.id_empresa
-             INNER JOIN zonas_cobertura zo ON zo.id_zona = p.id_zona_origen
-             INNER JOIN zonas_cobertura zd ON zd.id_zona = p.id_zona_destino
-             INNER JOIN tarifas t ON t.id_tarifa = p.id_tarifa
-             LEFT JOIN solicitudes s ON s.id_proforma = p.id_proforma
-             WHERE p.id_proforma = :id AND p.id_cliente = :cliente"
-        );
-        $stmt->execute([
-            ':id'      => $idProforma,
-            ':cliente' => $idCliente,
-        ]);
-        $proforma = $stmt->fetch(PDO::FETCH_ASSOC);
-        return $proforma ?: null;
+        return $this->proformaModel->obtener($idCliente, $idProforma, self::DIAS_VIGENCIA_PROFORMA);
     }
 
     // Retorna el historial de proformas del cliente, opcionalmente filtrado por estado
     public function listarProformas(int $idCliente, string $estado = ''): array
     {
         $this->marcarProformasVencidas($idCliente);
-        $dias = (int) self::DIAS_VIGENCIA_PROFORMA;
-
-        $sql = "SELECT p.id_proforma, p.monto_total, p.estado, p.fecha_generacion,
-                       p.distancia_km, e.nombre_comercial,
-                       zo.nombre AS zona_origen, zd.nombre AS zona_destino,
-                       DATEADD(DAY, $dias, p.fecha_generacion) AS fecha_vence,
-                       s.id_solicitud
-                FROM proformas p
-                INNER JOIN empresas e ON e.id_empresa = p.id_empresa
-                INNER JOIN zonas_cobertura zo ON zo.id_zona = p.id_zona_origen
-                INNER JOIN zonas_cobertura zd ON zd.id_zona = p.id_zona_destino
-                LEFT JOIN solicitudes s ON s.id_proforma = p.id_proforma
-                WHERE p.id_cliente = :cliente";
-        $params = [':cliente' => $idCliente];
-
-        if (array_key_exists($estado, self::ESTADOS_PROFORMA)) {
-            $sql .= " AND p.estado = :estado";
-            $params[':estado'] = $estado;
-        }
-        $sql .= " ORDER BY p.fecha_generacion DESC";
-
-        $stmt = $this->pdo->prepare($sql);
-        $stmt->execute($params);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $filtro = array_key_exists($estado, self::ESTADOS_PROFORMA) ? $estado : null;
+        return $this->proformaModel->listarPorCliente($idCliente, self::DIAS_VIGENCIA_PROFORMA, $filtro);
     }
 
     /* =========================================================
@@ -464,6 +299,7 @@ class ClienteController
     }
 
     // Crea una solicitud a partir de una proforma vigente usando sp_crear_solicitud
+    // y avisa por correo a la empresa; si el correo falla la solicitud igual queda creada
     public function crearSolicitud(int $idCliente, array $datos): array
     {
         $errores = $this->validarSolicitud($datos);
@@ -471,55 +307,84 @@ class ClienteController
             return ['exito' => false, 'errores' => $errores];
         }
 
+        // Si la proforma ya se convirtio en solicitud de este cliente (doble clic o reenvio
+        // del formulario), no es un error: se retorna la que ya existe
+        $idProforma = (int) $datos['id_proforma'];
+        $existente  = $this->solicitudModel->obtenerIdPorProforma($idCliente, $idProforma);
+        if ($existente !== null) {
+            return ['exito' => true, 'id_solicitud' => $existente, 'duplicada' => true];
+        }
+
         $this->marcarProformasVencidas($idCliente);
         $descripcion = trim($datos['descripcion'] ?? '');
 
         try {
-            $stmt = $this->pdo->prepare(
-                "EXEC sp_crear_solicitud
-                    @id_cliente = :cliente,
-                    @id_proforma = :proforma,
-                    @direccion_origen = :origen,
-                    @direccion_destino = :destino,
-                    @fecha_mudanza = :fecha,
-                    @descripcion = :descripcion"
+            $idSolicitud = $this->solicitudModel->crear(
+                $idCliente,
+                (int) $datos['id_proforma'],
+                trim($datos['direccion_origen']),
+                trim($datos['direccion_destino']),
+                $datos['fecha_mudanza'],
+                $descripcion !== '' ? $descripcion : null
             );
-            $stmt->execute([
-                ':cliente'     => $idCliente,
-                ':proforma'    => (int) $datos['id_proforma'],
-                ':origen'      => trim($datos['direccion_origen']),
-                ':destino'     => trim($datos['direccion_destino']),
-                ':fecha'       => $datos['fecha_mudanza'],
-                ':descripcion' => $descripcion !== '' ? $descripcion : null,
-            ]);
-            $fila = $stmt->fetch(PDO::FETCH_ASSOC);
-            return ['exito' => true, 'id_solicitud' => (int) $fila['id_solicitud']];
         } catch (PDOException $e) {
+            // Las dos peticiones pudieron llegar casi juntas: si la otra ya la creo, se usa esa
+            $existente = $this->solicitudModel->obtenerIdPorProforma($idCliente, $idProforma);
+            if ($existente !== null) {
+                return ['exito' => true, 'id_solicitud' => $existente, 'duplicada' => true];
+            }
             return ['exito' => false, 'errores' => [$this->mensajeAmigable($e)]];
         }
+
+        return [
+            'exito'          => true,
+            'id_solicitud'   => $idSolicitud,
+            'correo_enviado' => $this->notificarNuevaSolicitud($idSolicitud),
+        ];
+    }
+
+    // Envia a la empresa el correo "Nueva solicitud de mudanza #N"; retorna true si se envio
+    private function notificarNuevaSolicitud(int $idSolicitud): bool
+    {
+        try {
+            $datos = $this->solicitudModel->obtenerParaCorreoEmpresa($idSolicitud);
+        } catch (PDOException $e) {
+            error_log('No se pudieron leer los datos del correo de la solicitud #' . $idSolicitud);
+            return false;
+        }
+        if (!$datos || empty($datos['correo_empresa'])) {
+            return false;
+        }
+
+        $fecha = date('d/m/Y', strtotime((string) $datos['fecha_mudanza']));
+        $descripcion = $datos['descripcion']
+            ? '<p><strong>Descripción:</strong><br>' . nl2br(h($datos['descripcion'])) . '</p>'
+            : '';
+        $html = '<p>Hola ' . h($datos['nombre_comercial']) . ',</p>'
+              . '<p>Recibiste una nueva solicitud de mudanza de <strong>' . h($datos['cliente']) . '</strong>.</p>'
+              . '<p><strong>Fecha de la mudanza:</strong> ' . h($fecha) . '<br>'
+              . '<strong>Ruta:</strong> ' . h($datos['zona_origen']) . ' a ' . h($datos['zona_destino']) . '<br>'
+              . '<strong>Dirección de origen:</strong> ' . h($datos['direccion_origen']) . '<br>'
+              . '<strong>Dirección de destino:</strong> ' . h($datos['direccion_destino']) . '<br>'
+              . '<strong>Monto de la proforma:</strong> ' . h(colones($datos['monto_total'])) . '</p>'
+              . $descripcion
+              . '<p>Ingresa a tu panel de MudaConecta, en <em>Solicitudes</em>, para aceptarla o rechazarla.</p>';
+
+        $enviado = Mailer::enviar(
+            (string) $datos['correo_empresa'],
+            'Nueva solicitud de mudanza #' . $idSolicitud,
+            $html
+        );
+        if (!$enviado) {
+            error_log('No se pudo enviar el correo de la solicitud #' . $idSolicitud . ' a la empresa.');
+        }
+        return $enviado;
     }
 
     // Retorna todas las solicitudes del cliente con empresa, ruta, monto y si ya fue calificada
     public function listarSolicitudes(int $idCliente): array
     {
-        $stmt = $this->pdo->prepare(
-            "SELECT s.id_solicitud, s.estado, s.fecha_mudanza, s.fecha_creacion,
-                    s.direccion_origen, s.direccion_destino, s.descripcion,
-                    s.motivo_respuesta, p.monto_total, p.id_proforma,
-                    e.nombre_comercial, e.telefono AS telefono_empresa,
-                    zo.nombre AS zona_origen, zd.nombre AS zona_destino,
-                    r.id_resena
-             FROM solicitudes s
-             INNER JOIN proformas p ON p.id_proforma = s.id_proforma
-             INNER JOIN empresas e ON e.id_empresa = p.id_empresa
-             INNER JOIN zonas_cobertura zo ON zo.id_zona = p.id_zona_origen
-             INNER JOIN zonas_cobertura zd ON zd.id_zona = p.id_zona_destino
-             LEFT JOIN resenas r ON r.id_solicitud = s.id_solicitud
-             WHERE s.id_cliente = :cliente
-             ORDER BY s.fecha_creacion DESC"
-        );
-        $stmt->execute([':cliente' => $idCliente]);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return $this->solicitudModel->listarPorCliente($idCliente);
     }
 
     // Indica si una solicitud se puede cancelar (solo pendiente o aceptada y antes de la fecha)
@@ -539,15 +404,7 @@ class ClienteController
         try {
             $this->pdo->beginTransaction();
 
-            $stmt = $this->pdo->prepare(
-                "SELECT s.estado, s.fecha_mudanza, e.id_usuario AS id_usuario_empresa
-                 FROM solicitudes s
-                 INNER JOIN proformas p ON p.id_proforma = s.id_proforma
-                 INNER JOIN empresas e ON e.id_empresa = p.id_empresa
-                 WHERE s.id_solicitud = :id AND s.id_cliente = :cliente"
-            );
-            $stmt->execute([':id' => $idSolicitud, ':cliente' => $idCliente]);
-            $solicitud = $stmt->fetch(PDO::FETCH_ASSOC);
+            $solicitud = $this->solicitudModel->obtenerParaCancelar($idCliente, $idSolicitud);
 
             if (!$solicitud) {
                 $this->pdo->rollBack();
@@ -560,18 +417,11 @@ class ClienteController
                 ]];
             }
 
-            $stmt = $this->pdo->prepare(
-                "UPDATE solicitudes SET estado = 'cancelada' WHERE id_solicitud = :id"
+            $this->solicitudModel->marcarCancelada($idSolicitud);
+            $this->notificacionModel->crear(
+                (int) $solicitud['id_usuario_empresa'],
+                "El cliente canceló la solicitud de mudanza #$idSolicitud."
             );
-            $stmt->execute([':id' => $idSolicitud]);
-
-            $stmt = $this->pdo->prepare(
-                "INSERT INTO notificaciones (id_usuario, mensaje) VALUES (:usuario, :mensaje)"
-            );
-            $stmt->execute([
-                ':usuario' => $solicitud['id_usuario_empresa'],
-                ':mensaje' => "El cliente canceló la solicitud de mudanza #$idSolicitud.",
-            ]);
 
             $this->pdo->commit();
             return ['exito' => true];
@@ -590,56 +440,19 @@ class ClienteController
     // Retorna una solicitud completada y sin resena del cliente, o null si no se puede calificar
     public function obtenerSolicitudParaCalificar(int $idCliente, int $idSolicitud): ?array
     {
-        $stmt = $this->pdo->prepare(
-            "SELECT s.id_solicitud, s.fecha_mudanza, p.id_empresa, e.nombre_comercial,
-                    zo.nombre AS zona_origen, zd.nombre AS zona_destino
-             FROM solicitudes s
-             INNER JOIN proformas p ON p.id_proforma = s.id_proforma
-             INNER JOIN empresas e ON e.id_empresa = p.id_empresa
-             INNER JOIN zonas_cobertura zo ON zo.id_zona = p.id_zona_origen
-             INNER JOIN zonas_cobertura zd ON zd.id_zona = p.id_zona_destino
-             LEFT JOIN resenas r ON r.id_solicitud = s.id_solicitud
-             WHERE s.id_solicitud = :id
-               AND s.id_cliente = :cliente
-               AND s.estado = 'completada'
-               AND r.id_resena IS NULL"
-        );
-        $stmt->execute([':id' => $idSolicitud, ':cliente' => $idCliente]);
-        $solicitud = $stmt->fetch(PDO::FETCH_ASSOC);
-        return $solicitud ?: null;
+        return $this->solicitudModel->obtenerParaCalificar($idCliente, $idSolicitud);
     }
 
     // Retorna las solicitudes completadas del cliente que todavia no tienen resena
     public function listarPendientesDeCalificar(int $idCliente): array
     {
-        $stmt = $this->pdo->prepare(
-            "SELECT s.id_solicitud, s.fecha_mudanza, e.nombre_comercial,
-                    zo.nombre AS zona_origen, zd.nombre AS zona_destino
-             FROM solicitudes s
-             INNER JOIN proformas p ON p.id_proforma = s.id_proforma
-             INNER JOIN empresas e ON e.id_empresa = p.id_empresa
-             INNER JOIN zonas_cobertura zo ON zo.id_zona = p.id_zona_origen
-             INNER JOIN zonas_cobertura zd ON zd.id_zona = p.id_zona_destino
-             LEFT JOIN resenas r ON r.id_solicitud = s.id_solicitud
-             WHERE s.id_cliente = :cliente AND s.estado = 'completada' AND r.id_resena IS NULL
-             ORDER BY s.fecha_mudanza DESC"
-        );
-        $stmt->execute([':cliente' => $idCliente]);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return $this->solicitudModel->listarPendientesDeCalificar($idCliente);
     }
 
     // Retorna las resenas que el cliente ya escribio
     public function listarResenasCliente(int $idCliente): array
     {
-        $stmt = $this->pdo->prepare(
-            "SELECT r.calificacion, r.comentario, r.fecha, r.estado, e.nombre_comercial
-             FROM resenas r
-             INNER JOIN empresas e ON e.id_empresa = r.id_empresa
-             WHERE r.id_cliente = :cliente
-             ORDER BY r.fecha DESC"
-        );
-        $stmt->execute([':cliente' => $idCliente]);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return $this->resenaModel->listarPorCliente($idCliente);
     }
 
     // Guarda la calificacion y resena de una solicitud completada y notifica a la empresa
@@ -670,26 +483,17 @@ class ClienteController
         try {
             $this->pdo->beginTransaction();
 
-            $stmt = $this->pdo->prepare(
-                "INSERT INTO resenas (id_solicitud, id_cliente, id_empresa, calificacion, comentario)
-                 VALUES (:solicitud, :cliente, :empresa, :calificacion, :comentario)"
+            $this->resenaModel->registrar(
+                $idSolicitud,
+                $idCliente,
+                (int) $solicitud['id_empresa'],
+                $calificacion,
+                $comentario !== '' ? $comentario : null
             );
-            $stmt->execute([
-                ':solicitud'    => $idSolicitud,
-                ':cliente'      => $idCliente,
-                ':empresa'      => $solicitud['id_empresa'],
-                ':calificacion' => $calificacion,
-                ':comentario'   => $comentario !== '' ? $comentario : null,
-            ]);
-
-            $stmt = $this->pdo->prepare(
-                "INSERT INTO notificaciones (id_usuario, mensaje)
-                 SELECT id_usuario, :mensaje FROM empresas WHERE id_empresa = :empresa"
+            $this->notificacionModel->crearParaEmpresa(
+                (int) $solicitud['id_empresa'],
+                "Recibiste una reseña de $calificacion estrellas por la solicitud #$idSolicitud."
             );
-            $stmt->execute([
-                ':mensaje' => "Recibiste una reseña de $calificacion estrellas por la solicitud #$idSolicitud.",
-                ':empresa' => $solicitud['id_empresa'],
-            ]);
 
             $this->pdo->commit();
             return ['exito' => true];
@@ -709,64 +513,29 @@ class ClienteController
     public function obtenerResumen(int $idCliente): array
     {
         $this->marcarProformasVencidas($idCliente);
-
-        $stmt = $this->pdo->prepare(
-            "SELECT
-                (SELECT COUNT(*) FROM proformas
-                  WHERE id_cliente = :c1 AND estado = 'vigente') AS proformas_vigentes,
-                (SELECT COUNT(*) FROM solicitudes
-                  WHERE id_cliente = :c2 AND estado IN ('pendiente', 'aceptada')) AS solicitudes_activas,
-                (SELECT COUNT(*) FROM solicitudes s
-                  LEFT JOIN resenas r ON r.id_solicitud = s.id_solicitud
-                  WHERE s.id_cliente = :c3 AND s.estado = 'completada'
-                    AND r.id_resena IS NULL) AS por_calificar"
-        );
-        $stmt->execute([':c1' => $idCliente, ':c2' => $idCliente, ':c3' => $idCliente]);
-        return $stmt->fetch(PDO::FETCH_ASSOC);
+        return [
+            'proformas_vigentes'  => $this->proformaModel->contarVigentes($idCliente),
+            'solicitudes_activas' => $this->solicitudModel->contarActivas($idCliente),
+            'por_calificar'       => $this->solicitudModel->contarPorCalificar($idCliente),
+        ];
     }
 
     // Retorna la proxima mudanza aceptada o pendiente del cliente, o null
     public function obtenerProximaMudanza(int $idCliente): ?array
     {
-        $stmt = $this->pdo->prepare(
-            "SELECT TOP 1 s.id_solicitud, s.fecha_mudanza, s.estado, e.nombre_comercial,
-                    zo.nombre AS zona_origen, zd.nombre AS zona_destino
-             FROM solicitudes s
-             INNER JOIN proformas p ON p.id_proforma = s.id_proforma
-             INNER JOIN empresas e ON e.id_empresa = p.id_empresa
-             INNER JOIN zonas_cobertura zo ON zo.id_zona = p.id_zona_origen
-             INNER JOIN zonas_cobertura zd ON zd.id_zona = p.id_zona_destino
-             WHERE s.id_cliente = :cliente
-               AND s.estado IN ('pendiente', 'aceptada')
-               AND s.fecha_mudanza >= CAST(GETDATE() AS DATE)
-             ORDER BY s.fecha_mudanza"
-        );
-        $stmt->execute([':cliente' => $idCliente]);
-        $mudanza = $stmt->fetch(PDO::FETCH_ASSOC);
-        return $mudanza ?: null;
+        return $this->solicitudModel->obtenerProximaMudanza($idCliente);
     }
 
     // Retorna las notificaciones mas recientes del usuario
     public function listarNotificaciones(int $idUsuario, int $limite = 8): array
     {
-        $limite = max(1, min($limite, 50));
-        $stmt = $this->pdo->prepare(
-            "SELECT TOP ($limite) id_notificacion, mensaje, leida, fecha
-             FROM notificaciones
-             WHERE id_usuario = :usuario
-             ORDER BY fecha DESC"
-        );
-        $stmt->execute([':usuario' => $idUsuario]);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return $this->notificacionModel->listar($idUsuario, $limite);
     }
 
     // Marca como leidas todas las notificaciones del usuario
     public function marcarNotificacionesLeidas(int $idUsuario): void
     {
-        $stmt = $this->pdo->prepare(
-            "UPDATE notificaciones SET leida = 1 WHERE id_usuario = :usuario AND leida = 0"
-        );
-        $stmt->execute([':usuario' => $idUsuario]);
+        $this->notificacionModel->marcarLeidas($idUsuario);
     }
 
     /* =========================================================
@@ -776,9 +545,8 @@ class ClienteController
     // Retorna el correo de un usuario para prellenar el formulario de contacto
     public function obtenerCorreoUsuario(int $idUsuario): string
     {
-        $stmt = $this->pdo->prepare("SELECT correo FROM usuarios WHERE id_usuario = :id");
-        $stmt->execute([':id' => $idUsuario]);
-        return (string) $stmt->fetchColumn();
+        $usuario = (new Usuario($this->pdo))->buscarPorId($idUsuario);
+        return (string) ($usuario['correo'] ?? '');
     }
 
     // Valida y envia por correo el mensaje del formulario de contacto
@@ -807,20 +575,13 @@ class ClienteController
             return ['exito' => false, 'errores' => $errores];
         }
 
-        $cuerpo = "Mensaje enviado desde el formulario de contacto de MudaConecta\n\n"
-                . "Nombre: $nombre\n"
-                . "Correo: $correo\n"
-                . "Fecha: " . date('d/m/Y H:i') . "\n\n"
-                . $mensaje;
+        $html = '<p>Mensaje enviado desde el formulario de contacto de MudaConecta.</p>'
+              . '<p><strong>Nombre:</strong> ' . h($nombre) . '<br>'
+              . '<strong>Correo:</strong> ' . h($correo) . '<br>'
+              . '<strong>Fecha:</strong> ' . date('d/m/Y H:i') . '</p>'
+              . '<p>' . nl2br(h($mensaje)) . '</p>';
 
-        $cabeceras = [
-            'From'         => 'MudaConecta <no-responder@mudaconecta.com>',
-            'Reply-To'     => $correo,
-            'Content-Type' => 'text/plain; charset=UTF-8',
-        ];
-        $asuntoCodificado = '=?UTF-8?B?' . base64_encode("[Contacto] $asunto") . '?=';
-
-        $enviado = @mail(self::CORREO_SOPORTE, $asuntoCodificado, $cuerpo, $cabeceras);
+        $enviado = Mailer::enviar(self::correoSoporte(), '[Contacto] ' . $asunto, $html);
 
         if (!$enviado) {
             return ['exito' => false, 'errores' => [
@@ -829,6 +590,16 @@ class ClienteController
             ]];
         }
         return ['exito' => true];
+    }
+
+    // Retorna el buzon que recibe el contacto: la cuenta de correo del proyecto si
+    // config/mail.php existe; si no, el correo de soporte publicado en la pagina
+    private static function correoSoporte(): string
+    {
+        $ruta = __DIR__ . '/../../config/mail.php';
+        $cfg  = is_file($ruta) ? include $ruta : [];
+        $correo = is_array($cfg) ? (string) ($cfg['usuario'] ?? '') : '';
+        return filter_var($correo, FILTER_VALIDATE_EMAIL) ? $correo : self::CORREO_SOPORTE;
     }
 
     /* =========================================================

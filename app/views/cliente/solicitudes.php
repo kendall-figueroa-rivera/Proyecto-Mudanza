@@ -2,7 +2,7 @@
 /**
  * Vista: solicitudes.php
  * Modulo: Cliente
- * Responsable: [nombre del integrante]
+ * Responsable: Esteban Montero
  * Descripcion: Solicitud de servicio a partir de una proforma vigente usando
  *              sp_crear_solicitud (RF-14), y consulta y cancelacion de las
  *              solicitudes del cliente (RF-15).
@@ -13,7 +13,7 @@ session_start();
 require_once __DIR__ . '/../../../config/database.php';
 require_once __DIR__ . '/../../controllers/ClienteController.php';
 
-$idCliente = ClienteController::exigirCliente();
+$idCliente = ClienteController::exigirCliente($pdo);
 $cliente   = new ClienteController($pdo);
 $errores   = [];
 
@@ -25,8 +25,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($accion === 'crear') {
         $resultado = $cliente->crearSolicitud($idCliente, $_POST);
         if ($resultado['exito']) {
-            ClienteController::guardarAviso('success',
-                'Solicitud #' . $resultado['id_solicitud'] . ' enviada. La empresa te responderá por aquí.');
+            // En un envio repetido el aviso verde ya lo dejo la primera peticion: solo se redirige
+            if (empty($resultado['duplicada'])) {
+                ClienteController::guardarAviso('success',
+                    'Solicitud #' . $resultado['id_solicitud'] . ' enviada. La empresa te responderá por aquí.');
+            }
             header('Location: solicitudes.php#solicitud-' . $resultado['id_solicitud']);
             exit;
         }

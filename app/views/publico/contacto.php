@@ -2,7 +2,7 @@
 /**
  * Vista: contacto.php
  * Modulo: Cliente (vista publica)
- * Responsable: [nombre del integrante]
+ * Responsable: Esteban Montero
  * Descripcion: Formulario de contacto a soporte. Envia el mensaje por correo
  *              con ClienteController::enviarContacto y no guarda nada en la
  *              base de datos (RF-25).

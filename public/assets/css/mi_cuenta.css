@@ -1,0 +1,22 @@
+/*
+ * Archivo: mi_cuenta.css
+ * Modulo: Frontend - Autenticacion
+ * Responsable: Kendall Figueroa
+ * Descripcion: Estilos propios de la pagina "Mi cuenta". El cambio de
+ *              contrasena vive en un bloque desplegable (details/summary):
+ *              funciona sin JavaScript y se abre solo si hubo errores.
+ */
+
+.texto-ayuda { color: var(--muted); font-size: .92rem; margin-bottom: 18px; }
+.texto-ayuda a { color: var(--ink); text-underline-offset: 3px; }
+
+/* El resumen se ve como un boton; se oculta el triangulo del navegador */
+.bloque-contrasena summary { list-style: none; cursor: pointer; display: inline-block; user-select: none; }
+.bloque-contrasena summary::-webkit-details-marker { display: none; }
+.bloque-contrasena summary:focus-visible { outline: 2px solid var(--mustard); outline-offset: 2px; }
+
+/* El texto del boton cambia segun el bloque este cerrado o abierto */
+.bloque-contrasena:not([open]) .al-cerrar { display: none; }
+.bloque-contrasena[open] .al-abrir { display: none; }
+
+.bloque-contrasena[open] form { margin-top: 22px; padding-top: 22px; border-top: 1px solid var(--line); }

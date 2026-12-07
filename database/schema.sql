@@ -1,6 +1,6 @@
 -- Archivo: schema.sql
 -- Modulo: Base de datos
--- Responsable: Daniel Gómez Mora
+-- Responsable: Daniel Gómez Mora 
 -- Descripcion: Estructura de tablas segun el diagrama ER
 --              del anteproyecto (12 entidades + Empresa_Zona).
 
@@ -218,7 +218,7 @@ CREATE TABLE resenas (
     CONSTRAINT fk_resenas_empresa
         FOREIGN KEY (id_empresa) REFERENCES empresas(id_empresa),
     CONSTRAINT ck_resenas_calificacion CHECK (calificacion BETWEEN 1 AND 5),
-    CONSTRAINT ck_resenas_estado CHECK (estado IN ('visible', 'oculta'))
+    CONSTRAINT ck_resenas_estado CHECK (estado IN ('visible', 'oculta', 'eliminada')) --agregar eliminada para habilitar eliminacion logica de reseñas
 );
 GO
 

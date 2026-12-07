@@ -2,19 +2,26 @@
 /**
  * Archivo: EmpresaController.php
  * Modulo: Empresa
- * Responsable: [nombre del integrante]
- * Descripcion: Controla el perfil de la empresa (consulta y edicion) y el CRUD
- *              de la flota de vehiculos (agregar, editar y eliminar). La
- *              eliminacion de vehiculos es logica: se marca activo = 0.
+ * Responsable: Santiago Correa Fallas
+ * Descripcion: Controla el perfil de la empresa (consulta y edicion), el CRUD
+ *              de la flota de vehiculos y el de rutas y tarifas. Las zonas de
+ *              las rutas se eligen del catalogo que administra el admin. La
+ *              eliminacion de vehiculos y rutas es logica: se marca activo = 0.
  */
 
-// Escapa texto para imprimirlo de forma segura dentro del HTML
+require_once __DIR__ . '/AuthController.php';
+
 if (!function_exists('h')) {
+    // Escapa texto para imprimirlo de forma segura dentro del HTML
     function h($valor): string
     {
         return htmlspecialchars((string) ($valor ?? ''), ENT_QUOTES, 'UTF-8');
     }
 }
+
+require_once __DIR__ . '/../models/Empresa.php';
+require_once __DIR__ . '/../models/Flota.php';
+require_once __DIR__ . '/../models/Tarifa.php';
 
 class EmpresaController
 {
@@ -25,13 +32,24 @@ class EmpresaController
         'mantenimiento' => 'En mantenimiento',
     ];
 
-    public const PROVINCIAS = ['San José', 'Alajuela', 'Cartago', 'Heredia', 'Guanacaste', 'Puntarenas', 'Limón'];
+    public const ESTADOS_SOLICITUD = [
+        'pendiente'  => 'Pendiente',
+        'aceptada'   => 'Aceptada',
+        'rechazada'  => 'Rechazada',
+        'completada' => 'Completada',
+        'cancelada'  => 'Cancelada',
+    ];
 
-    private PDO $pdo;
+    private Empresa $empresaModel;
+    private Flota $flotaModel;
+    private Tarifa $tarifaModel;
 
+    // Inicializa los modelos del módulo con la conexión compartida
     public function __construct(PDO $pdo)
     {
-        $this->pdo = $pdo;
+        $this->empresaModel = new Empresa($pdo);
+        $this->flotaModel = new Flota($pdo);
+        $this->tarifaModel = new Tarifa($pdo);
     }
 
     /* =========================================================
@@ -39,13 +57,9 @@ class EmpresaController
      * ========================================================= */
 
     // Redirige al login si no hay una sesion de empresa activa; retorna el id del usuario
-    public static function exigirEmpresa(): int
+        public static function exigirEmpresa(PDO $pdo): int
     {
-        if (!isset($_SESSION['id_usuario']) || ($_SESSION['rol'] ?? '') !== 'empresa') {
-            header('Location: ../auth/login.php');
-            exit;
-        }
-        return (int) $_SESSION['id_usuario'];
+        return AuthController::exigirSesion($pdo, '../auth/login.php', 'empresa');
     }
 
     // Genera (una vez por sesion) el token que protege los formularios POST
@@ -60,7 +74,8 @@ class EmpresaController
     // Compara el token recibido con el de la sesion; retorna true si coincide
     public static function validarCsrf(?string $token): bool
     {
-        return is_string($token) && hash_equals($_SESSION['csrf'] ?? '', $token);
+        return is_string($token) && !empty($_SESSION['csrf'])
+            && hash_equals($_SESSION['csrf'], $token);
     }
 
     // Guarda un mensaje para mostrarlo despues de una redireccion
@@ -84,15 +99,7 @@ class EmpresaController
     // Retorna la empresa del usuario con sesion iniciada (o null si no tiene)
     public function obtenerEmpresaPorUsuario(int $idUsuario): ?array
     {
-        $stmt = $this->pdo->prepare(
-            "SELECT id_empresa, nombre_comercial, identificacion, telefono,
-                    direccion, descripcion, estado, fecha_registro
-             FROM empresas
-             WHERE id_usuario = :usuario"
-        );
-        $stmt->execute([':usuario' => $idUsuario]);
-        $fila = $stmt->fetch(PDO::FETCH_ASSOC);
-        return $fila ?: null;
+        return $this->empresaModel->obtenerPorUsuario($idUsuario);
     }
 
     // Valida los datos del formulario de perfil; retorna la lista de errores
@@ -132,18 +139,11 @@ class EmpresaController
         $descripcion = trim($datos['descripcion'] ?? '');
 
         try {
-            $stmt = $this->pdo->prepare(
-                "UPDATE empresas
-                 SET nombre_comercial = :nombre, telefono = :telefono,
-                     direccion = :direccion, descripcion = :descripcion
-                 WHERE id_usuario = :usuario"
-            );
-            $stmt->execute([
-                ':nombre'      => trim($datos['nombre_comercial']),
-                ':telefono'    => $telefono !== '' ? $telefono : null,
-                ':direccion'   => $direccion !== '' ? $direccion : null,
-                ':descripcion' => $descripcion !== '' ? $descripcion : null,
-                ':usuario'     => $idUsuario,
+            $this->empresaModel->actualizarPerfil($idUsuario, [
+                'nombre_comercial' => trim($datos['nombre_comercial']),
+                'telefono' => $telefono !== '' ? $telefono : null,
+                'direccion' => $direccion !== '' ? $direccion : null,
+                'descripcion' => $descripcion !== '' ? $descripcion : null,
             ]);
             return ['exito' => true];
         } catch (PDOException $e) {
@@ -158,33 +158,13 @@ class EmpresaController
     // Retorna los vehiculos activos de la empresa ordenados por placa
     public function listarFlota(int $idEmpresa): array
     {
-        $stmt = $this->pdo->prepare(
-            "SELECT f.id_vehiculo, f.placa, f.tipo_vehiculo, f.capacidad_kg, f.estado, f.id_tarifa,
-                    zo.nombre AS zona_origen, zd.nombre AS zona_destino
-             FROM flota f
-             LEFT JOIN tarifas t ON t.id_tarifa = f.id_tarifa
-             LEFT JOIN zonas_cobertura zo ON zo.id_zona = t.id_zona_origen
-             LEFT JOIN zonas_cobertura zd ON zd.id_zona = t.id_zona_destino
-             WHERE f.id_empresa = :empresa AND f.activo = 1
-             ORDER BY f.placa"
-        );
-        $stmt->execute([':empresa' => $idEmpresa]);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return $this->flotaModel->listar($idEmpresa);
     }
 
     // Retorna las rutas (tarifas activas) de la empresa para asignarlas a un vehiculo
     public function listarRutasEmpresa(int $idEmpresa): array
     {
-        $stmt = $this->pdo->prepare(
-            "SELECT t.id_tarifa, zo.nombre AS zona_origen, zd.nombre AS zona_destino
-             FROM tarifas t
-             INNER JOIN zonas_cobertura zo ON zo.id_zona = t.id_zona_origen
-             INNER JOIN zonas_cobertura zd ON zd.id_zona = t.id_zona_destino
-             WHERE t.id_empresa = :empresa AND t.activo = 1
-             ORDER BY zo.nombre, zd.nombre"
-        );
-        $stmt->execute([':empresa' => $idEmpresa]);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return $this->flotaModel->listarRutas($idEmpresa);
     }
 
     // Retorna el id de tarifa validado (debe ser de la empresa) o null si no se eligio ruta
@@ -205,14 +185,7 @@ class EmpresaController
     // Retorna un vehiculo activo de la empresa (o null si no existe o no es suyo)
     public function obtenerVehiculo(int $idEmpresa, int $idVehiculo): ?array
     {
-        $stmt = $this->pdo->prepare(
-            "SELECT id_vehiculo, placa, tipo_vehiculo, capacidad_kg, estado, id_tarifa
-             FROM flota
-             WHERE id_vehiculo = :id AND id_empresa = :empresa AND activo = 1"
-        );
-        $stmt->execute([':id' => $idVehiculo, ':empresa' => $idEmpresa]);
-        $fila = $stmt->fetch(PDO::FETCH_ASSOC);
-        return $fila ?: null;
+        return $this->flotaModel->obtener($idEmpresa, $idVehiculo);
     }
 
     // Valida los datos del formulario de vehiculo; retorna la lista de errores
@@ -249,18 +222,35 @@ class EmpresaController
         }
 
         try {
-            $stmt = $this->pdo->prepare(
-                "INSERT INTO flota (id_empresa, placa, tipo_vehiculo, capacidad_kg, estado, id_tarifa)
-                 VALUES (:empresa, :placa, :tipo, :capacidad, :estado, :tarifa)"
-            );
-            $stmt->execute([
-                ':tarifa'    => $this->resolverRuta($idEmpresa, $datos),
-                ':empresa'   => $idEmpresa,
-                ':placa'     => strtoupper(trim($datos['placa'])),
-                ':tipo'      => trim($datos['tipo_vehiculo']),
-                ':capacidad' => str_replace(',', '.', trim($datos['capacidad_kg'])),
-                ':estado'    => $datos['estado'],
-            ]);
+            $placa = strtoupper(trim($datos['placa']));
+            $existente = $this->flotaModel->obtenerPorPlaca($placa);
+            if ($existente && (int) $existente['activo'] === 1) {
+                return ['exito' => false, 'errores' => [
+                    (int) $existente['id_empresa'] === $idEmpresa
+                        ? 'Ya tienes un vehículo registrado con esa placa.'
+                        : 'Esa placa ya está registrada por otra empresa.',
+                ]];
+            }
+            if ($existente && (int) $existente['id_empresa'] !== $idEmpresa) {
+                return ['exito' => false, 'errores' => [
+                    'Esa placa estuvo registrada por otra empresa. Contacta a soporte para liberarla.',
+                ]];
+            }
+
+            $valores = [
+                'placa' => $placa,
+                'tipo' => trim($datos['tipo_vehiculo']),
+                'capacidad' => str_replace(',', '.', trim($datos['capacidad_kg'])),
+                'estado' => $datos['estado'],
+                'tarifa' => $this->resolverRuta($idEmpresa, $datos),
+            ];
+            if ($existente) {
+                if ($this->flotaModel->reactivar($idEmpresa, (int) $existente['id_vehiculo'], $valores) !== 1) {
+                    return ['exito' => false, 'errores' => ['No se pudo reactivar el vehículo. Intenta de nuevo.']];
+                }
+            } else {
+                $this->flotaModel->crear($idEmpresa, $valores);
+            }
             return ['exito' => true];
         } catch (PDOException $e) {
             return ['exito' => false, 'errores' => [$this->mensajeAmigable($e)]];
@@ -279,22 +269,14 @@ class EmpresaController
         }
 
         try {
-            $stmt = $this->pdo->prepare(
-                "UPDATE flota
-                 SET placa = :placa, tipo_vehiculo = :tipo,
-                     capacidad_kg = :capacidad, estado = :estado, id_tarifa = :tarifa
-                 WHERE id_vehiculo = :id AND id_empresa = :empresa AND activo = 1"
-            );
-            $stmt->execute([
-                ':tarifa'    => $this->resolverRuta($idEmpresa, $datos),
-                ':placa'     => strtoupper(trim($datos['placa'])),
-                ':tipo'      => trim($datos['tipo_vehiculo']),
-                ':capacidad' => str_replace(',', '.', trim($datos['capacidad_kg'])),
-                ':estado'    => $datos['estado'],
-                ':id'        => $idVehiculo,
-                ':empresa'   => $idEmpresa,
+            $actualizados = $this->flotaModel->actualizar($idEmpresa, $idVehiculo, [
+                'placa' => strtoupper(trim($datos['placa'])),
+                'tipo' => trim($datos['tipo_vehiculo']),
+                'capacidad' => str_replace(',', '.', trim($datos['capacidad_kg'])),
+                'estado' => $datos['estado'],
+                'tarifa' => $this->resolverRuta($idEmpresa, $datos),
             ]);
-            if ($stmt->rowCount() === 0) {
+            if ($actualizados === 0) {
                 return ['exito' => false, 'errores' => ['No encontramos ese vehículo en tu flota.']];
             }
             return ['exito' => true];
@@ -319,11 +301,7 @@ class EmpresaController
         }
 
         try {
-            $stmt = $this->pdo->prepare(
-                "UPDATE flota SET activo = 0
-                 WHERE id_vehiculo = :id AND id_empresa = :empresa"
-            );
-            $stmt->execute([':id' => $idVehiculo, ':empresa' => $idEmpresa]);
+            $this->flotaModel->desactivar($idEmpresa, $idVehiculo);
             return ['exito' => true];
         } catch (PDOException $e) {
             return ['exito' => false, 'errores' => [$this->mensajeAmigable($e)]];
@@ -337,37 +315,25 @@ class EmpresaController
     // Retorna las rutas activas de la empresa con sus zonas y precios
     public function listarTarifas(int $idEmpresa): array
     {
-        $stmt = $this->pdo->prepare(
-            "SELECT t.id_tarifa, zo.nombre AS zona_origen, zo.provincia AS provincia_origen,
-                    zd.nombre AS zona_destino, zd.provincia AS provincia_destino,
-                    t.distancia_km, t.precio_base, t.precio_por_km,
-                    (t.precio_base + t.precio_por_km * t.distancia_km) AS monto_estimado
-             FROM tarifas t
-             INNER JOIN zonas_cobertura zo ON zo.id_zona = t.id_zona_origen
-             INNER JOIN zonas_cobertura zd ON zd.id_zona = t.id_zona_destino
-             WHERE t.id_empresa = :empresa AND t.activo = 1
-             ORDER BY zo.nombre, zd.nombre"
-        );
-        $stmt->execute([':empresa' => $idEmpresa]);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        return $this->tarifaModel->listar($idEmpresa);
     }
 
     // Retorna una ruta activa de la empresa (o null si no existe o no es suya)
     public function obtenerTarifa(int $idEmpresa, int $idTarifa): ?array
     {
-        foreach ($this->listarTarifas($idEmpresa) as $t) {
-            if ((int) $t['id_tarifa'] === $idTarifa) {
-                return $t;
-            }
-        }
-        return null;
+        return $this->tarifaModel->obtener($idEmpresa, $idTarifa);
     }
 
-    // Convierte un texto numerico (acepta coma decimal) a float, o null si no es valido
+    // Convierte un texto numerico a float, o null si no es valido. Acepta solo digitos
+    // con un separador decimal opcional (punto o coma) y hasta 2 decimales, para que
+    // "50.000" (punto de miles) se rechace en vez de guardarse como 50
     private function numero(?string $valor): ?float
     {
-        $valor = str_replace(',', '.', trim($valor ?? ''));
-        return is_numeric($valor) ? (float) $valor : null;
+        $valor = trim($valor ?? '');
+        if (!preg_match('/^(\d+([.,]\d{1,2})?|[.,]\d{1,2})$/', $valor)) {
+            return null;
+        }
+        return (float) str_replace(',', '.', $valor);
     }
 
     // Valida los precios y la distancia de una ruta; retorna la lista de errores
@@ -378,116 +344,71 @@ class EmpresaController
         $base      = $this->numero($d['precio_base'] ?? '');
         $porKm     = $this->numero($d['precio_por_km'] ?? '');
 
-        if ($distancia === null || $distancia <= 0 || $distancia >= 1000000) {
-            $errores[] = 'La distancia debe ser un número mayor que cero.';
+        $formato = 'solo con números, sin puntos de miles y con máximo 2 decimales (ej. 45000 o 45000,50).';
+
+        if ($distancia === null) {
+            $errores[] = 'Escribe la distancia ' . $formato;
+        } elseif ($distancia <= 0 || $distancia >= 1000000) {
+            $errores[] = 'La distancia debe ser mayor que cero.';
         }
-        if ($base === null || $base < 0 || $base >= 100000000) {
-            $errores[] = 'La tarifa base debe ser un número igual o mayor que cero.';
+        if ($base === null) {
+            $errores[] = 'Escribe la tarifa base ' . $formato;
+        } elseif ($base >= 100000000) {
+            $errores[] = 'La tarifa base es demasiado alta.';
         }
-        if ($porKm === null || $porKm < 0 || $porKm >= 100000000) {
-            $errores[] = 'El precio por km debe ser un número igual o mayor que cero.';
+        if ($porKm === null) {
+            $errores[] = 'Escribe el precio por km ' . $formato;
+        } elseif ($porKm >= 100000000) {
+            $errores[] = 'El precio por km es demasiado alto.';
+        }
+        if ($base !== null && $porKm !== null && $base + $porKm <= 0) {
+            $errores[] = 'La tarifa base y el precio por km no pueden ser ambos cero.';
         }
         return $errores;
     }
 
-    // Retorna el id de la zona (la crea si no existe) y la asocia a la empresa
-    private function asegurarZona(int $idEmpresa, string $nombre, string $provincia): int
+    // Retorna las zonas del catálogo de cobertura
+    public function listarZonas(): array
     {
-        $stmt = $this->pdo->prepare(
-            "SELECT id_zona FROM zonas_cobertura WHERE nombre = :n AND provincia = :p"
-        );
-        $stmt->execute([':n' => $nombre, ':p' => $provincia]);
-        $idZona = $stmt->fetchColumn();
+        return $this->tarifaModel->listarZonas();
+    }
 
-        if ($idZona === false) {
-            $stmt = $this->pdo->prepare(
-                "INSERT INTO zonas_cobertura (nombre, provincia) OUTPUT INSERTED.id_zona
-                 VALUES (:n, :p)"
-            );
-            $stmt->execute([':n' => $nombre, ':p' => $provincia]);
-            $idZona = $stmt->fetchColumn();
-        }
-
-        $stmt = $this->pdo->prepare(
-            "IF NOT EXISTS (SELECT 1 FROM empresa_zona WHERE id_empresa = :e1 AND id_zona = :z1)
-                 INSERT INTO empresa_zona (id_empresa, id_zona) VALUES (:e2, :z2)"
-        );
-        $stmt->execute([':e1' => $idEmpresa, ':z1' => $idZona, ':e2' => $idEmpresa, ':z2' => $idZona]);
-        return (int) $idZona;
+    // Indica si la zona indicada existe en el catálogo
+    private function zonaExiste(int $idZona): bool
+    {
+        return $this->tarifaModel->zonaExiste($idZona);
     }
 
     // Crea una ruta nueva (o reactiva una eliminada con el mismo origen y destino)
     public function agregarTarifa(int $idEmpresa, array $datos): array
     {
-        $errores = $this->validarPrecios($datos);
-        $origen  = trim($datos['origen'] ?? '');
-        $destino = trim($datos['destino'] ?? '');
-        $provOri = trim($datos['provincia_origen'] ?? '');
-        $provDes = trim($datos['provincia_destino'] ?? '');
+        $errores   = $this->validarPrecios($datos);
+        $idOrigen  = (int) ($datos['zona_origen'] ?? 0);
+        $idDestino = (int) ($datos['zona_destino'] ?? 0);
 
-        foreach ([$origen, $destino] as $zona) {
-            if ($zona === '' || mb_strlen($zona) > 100) {
-                $errores[] = 'Escribe el origen y el destino (máximo 100 caracteres).';
-                break;
-            }
+        if ($idOrigen <= 0 || !$this->zonaExiste($idOrigen)) {
+            $errores[] = 'Elige la zona de origen de la lista.';
         }
-        if (!in_array($provOri, self::PROVINCIAS, true) || !in_array($provDes, self::PROVINCIAS, true)) {
-            $errores[] = 'Elige la provincia del origen y del destino.';
+        if ($idDestino <= 0 || !$this->zonaExiste($idDestino)) {
+            $errores[] = 'Elige la zona de destino de la lista.';
         }
         if (!empty($errores)) {
             return ['exito' => false, 'errores' => $errores];
         }
 
         try {
-            $this->pdo->beginTransaction();
-            $idOrigen  = $this->asegurarZona($idEmpresa, $origen, $provOri);
-            $idDestino = $this->asegurarZona($idEmpresa, $destino, $provDes);
-
-            $params = [
-                ':distancia' => $this->numero($datos['distancia_km']),
-                ':base'      => $this->numero($datos['precio_base']),
-                ':porkm'     => $this->numero($datos['precio_por_km']),
-                ':empresa'   => $idEmpresa,
-                ':origen'    => $idOrigen,
-                ':destino'   => $idDestino,
-            ];
-
-            $stmt = $this->pdo->prepare(
-                "SELECT id_tarifa, activo FROM tarifas
-                 WHERE id_empresa = :empresa AND id_zona_origen = :origen AND id_zona_destino = :destino"
-            );
-            $stmt->execute([':empresa' => $idEmpresa, ':origen' => $idOrigen, ':destino' => $idDestino]);
-            $existente = $stmt->fetch(PDO::FETCH_ASSOC);
-
-            if ($existente && (int) $existente['activo'] === 1) {
-                $this->pdo->rollBack();
+            $agregada = $this->tarifaModel->crearOReactivar($idEmpresa, [
+                'origen' => $idOrigen,
+                'destino' => $idDestino,
+                'distancia' => $this->numero($datos['distancia_km']),
+                'base' => $this->numero($datos['precio_base']),
+                'precio_por_km' => $this->numero($datos['precio_por_km']),
+            ]);
+            if (!$agregada) {
                 return ['exito' => false, 'errores' => ['Ya tienes una ruta con ese origen y destino.']];
             }
-
-            if ($existente) {
-                $stmt = $this->pdo->prepare(
-                    "UPDATE tarifas SET distancia_km = :distancia, precio_base = :base,
-                            precio_por_km = :porkm, activo = 1
-                     WHERE id_tarifa = :id"
-                );
-                $stmt->execute([
-                    ':distancia' => $params[':distancia'], ':base' => $params[':base'],
-                    ':porkm' => $params[':porkm'], ':id' => $existente['id_tarifa'],
-                ]);
-            } else {
-                $stmt = $this->pdo->prepare(
-                    "INSERT INTO tarifas (id_empresa, id_zona_origen, id_zona_destino,
-                                          distancia_km, precio_base, precio_por_km)
-                     VALUES (:empresa, :origen, :destino, :distancia, :base, :porkm)"
-                );
-                $stmt->execute($params);
-            }
-            $this->pdo->commit();
             return ['exito' => true];
         } catch (PDOException $e) {
-            if ($this->pdo->inTransaction()) {
-                $this->pdo->rollBack();
-            }
             return ['exito' => false, 'errores' => ['Ocurrió un error al guardar la ruta. Intenta de nuevo.']];
         }
     }
@@ -504,18 +425,12 @@ class EmpresaController
         }
 
         try {
-            $stmt = $this->pdo->prepare(
-                "UPDATE tarifas SET distancia_km = :distancia, precio_base = :base, precio_por_km = :porkm
-                 WHERE id_tarifa = :id AND id_empresa = :empresa AND activo = 1"
-            );
-            $stmt->execute([
-                ':distancia' => $this->numero($datos['distancia_km']),
-                ':base'      => $this->numero($datos['precio_base']),
-                ':porkm'     => $this->numero($datos['precio_por_km']),
-                ':id'        => $idTarifa,
-                ':empresa'   => $idEmpresa,
+            $actualizadas = $this->tarifaModel->actualizar($idEmpresa, $idTarifa, [
+                'distancia' => $this->numero($datos['distancia_km']),
+                'base' => $this->numero($datos['precio_base']),
+                'precio_por_km' => $this->numero($datos['precio_por_km']),
             ]);
-            if ($stmt->rowCount() === 0) {
+            if ($actualizadas === 0) {
                 return ['exito' => false, 'errores' => ['No encontramos esa ruta.']];
             }
             return ['exito' => true];
@@ -532,23 +447,159 @@ class EmpresaController
         }
 
         try {
-            $this->pdo->beginTransaction();
-            $stmt = $this->pdo->prepare(
-                "UPDATE tarifas SET activo = 0 WHERE id_tarifa = :id AND id_empresa = :empresa"
-            );
-            $stmt->execute([':id' => $idTarifa, ':empresa' => $idEmpresa]);
-            $stmt = $this->pdo->prepare(
-                "UPDATE flota SET id_tarifa = NULL WHERE id_tarifa = :id AND id_empresa = :empresa"
-            );
-            $stmt->execute([':id' => $idTarifa, ':empresa' => $idEmpresa]);
-            $this->pdo->commit();
+            $this->tarifaModel->desactivar($idEmpresa, $idTarifa);
             return ['exito' => true];
         } catch (PDOException $e) {
-            if ($this->pdo->inTransaction()) {
-                $this->pdo->rollBack();
-            }
             return ['exito' => false, 'errores' => ['Ocurrió un error al eliminar la ruta. Intenta de nuevo.']];
         }
+    }
+
+        /* =========================================================
+         *  Solicitudes recibidas
+         * ========================================================= */
+
+        // Retorna las solicitudes de una empresa, opcionalmente filtradas por estado
+        public function listarSolicitudes(int $idEmpresa, ?string $estado = null): array
+        {
+            return $this->empresaModel->listarSolicitudes($idEmpresa, $estado);
+        }
+
+        // Responde una solicitud mediante el procedimiento almacenado de la base
+        public function responderSolicitud(int $idEmpresa, int $idSolicitud, string $respuesta, ?string $motivo): array
+        {
+            if (!in_array($respuesta, ['aceptada', 'rechazada'], true)) {
+                return ['exito' => false, 'errores' => ['La respuesta indicada no es válida.']];
+            }
+            if ($idSolicitud <= 0) {
+                return ['exito' => false, 'errores' => ['La solicitud indicada no es válida.']];
+            }
+            $motivo = $motivo !== null ? trim($motivo) : '';
+            if ($respuesta === 'rechazada' && $motivo === '') {
+                return ['exito' => false, 'errores' => ['Escribe el motivo para rechazar la solicitud.']];
+            }
+            if (mb_strlen($motivo) > 255) {
+                return ['exito' => false, 'errores' => ['El motivo no puede superar los 255 caracteres.']];
+            }
+
+            try {
+                $solicitud = $this->empresaModel->obtenerSolicitudParaNotificacion($idEmpresa, $idSolicitud);
+                if (!$solicitud) {
+                    return ['exito' => false, 'errores' => ['La solicitud no existe o no pertenece a tu empresa.']];
+                }
+                $motivo = $motivo !== '' ? $motivo : null;
+                $this->empresaModel->responderSolicitud($idEmpresa, $idSolicitud, $respuesta, $motivo);
+                $correoEnviado = $this->notificarSolicitud($solicitud, $respuesta, $motivo);
+                return [
+                    'exito' => true,
+                    'aviso' => $correoEnviado ? null : 'La solicitud se actualizó, pero no se pudo enviar el correo al cliente.',
+                ];
+            } catch (PDOException $e) {
+                return ['exito' => false, 'errores' => [$this->mensajeSolicitud($e)]];
+            }
+        }
+
+        // Marca como completada una solicitud aceptada de la empresa
+        public function completarSolicitud(int $idEmpresa, int $idSolicitud): array
+        {
+            if ($idSolicitud <= 0) {
+                return ['exito' => false, 'errores' => ['La solicitud indicada no es válida.']];
+            }
+
+            try {
+                $solicitud = $this->empresaModel->obtenerSolicitudParaNotificacion($idEmpresa, $idSolicitud);
+                if (!$solicitud) {
+                    return ['exito' => false, 'errores' => ['La solicitud no existe o no pertenece a tu empresa.']];
+                }
+                $this->empresaModel->completarSolicitud($idEmpresa, $idSolicitud);
+                $correoEnviado = $this->notificarSolicitud($solicitud, 'completada');
+                return [
+                    'exito' => true,
+                    'aviso' => $correoEnviado ? null : 'La solicitud se actualizó, pero no se pudo enviar el correo al cliente.',
+                ];
+            } catch (PDOException $e) {
+                return ['exito' => false, 'errores' => [$this->mensajeSolicitud($e)]];
+            }
+        }
+
+        // Retorna el resumen de indicadores que se muestra en el panel de empresa
+        public function obtenerResumen(int $idEmpresa): array
+        {
+            $solicitudes = $this->empresaModel->contarSolicitudesPorEstado($idEmpresa);
+            $resumen = [
+                'pendientes' => $solicitudes['pendiente'] ?? 0,
+                'aceptadas' => $solicitudes['aceptada'] ?? 0,
+                'vehiculos' => count($this->flotaModel->listar($idEmpresa)),
+                'rutas' => $this->tarifaModel->contarActivas($idEmpresa),
+            ];
+            $calificacion = $this->empresaModel->obtenerCalificacionPromedio($idEmpresa);
+
+            return [
+                'pendientes'    => (int) $resumen['pendientes'],
+                'aceptadas'     => (int) $resumen['aceptadas'],
+                'vehiculos'     => (int) ($resumen['vehiculos'] ?? 0),
+                'rutas'         => (int) ($resumen['rutas'] ?? 0),
+                'promedio'      => (float) ($calificacion['promedio'] ?? 0),
+                'total_resenas' => (int) ($calificacion['total_resenas'] ?? 0),
+            ];
+        }
+
+        // Retorna las reseñas visibles de una empresa y su promedio
+        public function listarResenas(int $idEmpresa): array
+        {
+            return $this->empresaModel->listarResenas($idEmpresa);
+        }
+
+    // Notifica al cliente después de actualizar el estado de su solicitud
+    private function notificarSolicitud(array $solicitud, string $estado, ?string $motivo = null): bool
+    {
+        $rutaMailer = __DIR__ . '/../services/Mailer.php';
+        if (is_file($rutaMailer)) {
+            require_once $rutaMailer;
+        }
+        if (!class_exists('Mailer')) {
+            error_log('Mailer no está disponible para notificar la solicitud #' . (int) $solicitud['id_solicitud']);
+            return false;
+        }
+        if (empty($solicitud['correo_cliente'])) {
+            error_log('La solicitud #' . (int) $solicitud['id_solicitud'] . ' no tiene correo de cliente.');
+            return false;
+        }
+
+        $estados = [
+            'aceptada' => 'aceptada',
+            'rechazada' => 'rechazada',
+            'completada' => 'completada',
+        ];
+        $estadoVisible = $estados[$estado] ?? $estado;
+        $idSolicitud = (int) $solicitud['id_solicitud'];
+        $cliente = htmlspecialchars((string) $solicitud['cliente'], ENT_QUOTES, 'UTF-8');
+        $fecha = htmlspecialchars(date('d/m/Y', strtotime($solicitud['fecha_mudanza'])), ENT_QUOTES, 'UTF-8');
+        $origen = htmlspecialchars((string) $solicitud['direccion_origen'], ENT_QUOTES, 'UTF-8');
+        $destino = htmlspecialchars((string) $solicitud['direccion_destino'], ENT_QUOTES, 'UTF-8');
+        $motivoHtml = $motivo !== null
+            ? '<p><strong>Motivo:</strong> ' . nl2br(htmlspecialchars($motivo, ENT_QUOTES, 'UTF-8')) . '</p>'
+            : '';
+        $html = '<p>Hola ' . $cliente . ',</p>'
+            . '<p>El estado de tu solicitud de mudanza #' . $idSolicitud . ' cambió a <strong>'
+            . htmlspecialchars($estadoVisible, ENT_QUOTES, 'UTF-8') . '</strong>.</p>'
+            . '<p><strong>Fecha:</strong> ' . $fecha . '<br><strong>Origen:</strong> ' . $origen
+            . '<br><strong>Destino:</strong> ' . $destino . '</p>' . $motivoHtml;
+
+        try {
+            $enviado = Mailer::enviar(
+                (string) $solicitud['correo_cliente'],
+                'Actualización de tu solicitud de mudanza #' . $idSolicitud,
+                $html
+            );
+        } catch (Throwable) {
+            error_log('Mailer lanzó una excepción al notificar la solicitud #' . $idSolicitud);
+            return false;
+        }
+
+        if (!$enviado) {
+            error_log('Mailer no pudo enviar el correo de la solicitud #' . $idSolicitud);
+        }
+        return $enviado;
     }
 
     /* =========================================================
@@ -565,5 +616,15 @@ class EmpresaController
             return 'Ya existe un vehículo registrado con esa placa.';
         }
         return 'Ocurrió un error al procesar la solicitud. Intenta de nuevo.';
+    }
+
+    // Traduce errores de los procedimientos de solicitudes a mensajes entendibles
+    private function mensajeSolicitud(PDOException $e): string
+    {
+        $mensaje = $e->getMessage();
+        if (str_contains($mensaje, 'no existe') || str_contains($mensaje, 'no pertenece')) {
+            return 'La solicitud no existe, no pertenece a tu empresa o ya fue respondida.';
+        }
+        return 'Ocurrió un error al actualizar la solicitud. Intenta de nuevo.';
     }
 }
