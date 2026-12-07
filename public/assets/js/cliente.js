@@ -1,7 +1,7 @@
 /**
  * Archivo: cliente.js
  * Modulo: Cliente
- * Responsable: [nombre del integrante]
+ * Responsable: Esteban Montero
  * Descripcion: Validaciones de los formularios del modulo cliente y del
  *              contacto (lado cliente) y pequenas interacciones de la interfaz.
  *              La validacion definitiva siempre ocurre tambien en el servidor
@@ -29,13 +29,39 @@ $(function () {
         return hoy.getFullYear() + '-' + mes + '-' + dia;
     }
 
+    // Evita el doble envio: la primera vez desactiva el boton y muestra "Enviando...";
+    // si el formulario ya se estaba enviando, cancela el segundo envio
+    function bloquearEnvio($form, e) {
+        if ($form.data('enviando')) {
+            e.preventDefault();
+            return;
+        }
+        $form.data('enviando', true);
+        const $boton = $form.find('button[type="submit"]');
+        $boton.data('texto', $boton.text()).prop('disabled', true).text('Enviando...');
+    }
+
+    // Si el navegador muestra la pagina desde su cache (boton Atras), reactiva los botones
+    $(window).on('pageshow', function () {
+        $('form').each(function () {
+            const $boton = $(this).removeData('enviando').find('button[type="submit"]');
+            if ($boton.data('texto')) {
+                $boton.prop('disabled', false).text($boton.data('texto'));
+            }
+        });
+    });
+
     // Valida el formulario de proforma: empresa, origen y destino obligatorios
     $('#formProforma').on('submit', function (e) {
         let valido = true;
         valido = marcarCampo($('#id_empresa'), $('#id_empresa').val() !== '') && valido;
         valido = marcarCampo($('#zona_origen'), $('#zona_origen').val() !== '') && valido;
         valido = marcarCampo($('#zona_destino'), $('#zona_destino').val() !== '') && valido;
-        if (!valido) e.preventDefault();
+        if (!valido) {
+            e.preventDefault();
+            return;
+        }
+        bloquearEnvio($(this), e);
     });
 
     // Valida la busqueda por ruta: ambas zonas son obligatorias
@@ -54,7 +80,11 @@ $(function () {
         valido = marcarCampo($('#direccion_origen'), $.trim($('#direccion_origen').val()) !== '') && valido;
         valido = marcarCampo($('#direccion_destino'), $.trim($('#direccion_destino').val()) !== '') && valido;
         valido = marcarCampo($('#fecha_mudanza'), fecha !== '' && fecha >= fechaHoy()) && valido;
-        if (!valido) e.preventDefault();
+        if (!valido) {
+            e.preventDefault();
+            return;
+        }
+        bloquearEnvio($(this), e);
     });
 
     // Pide confirmacion antes de cancelar una solicitud

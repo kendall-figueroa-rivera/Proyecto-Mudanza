@@ -25,8 +25,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($accion === 'crear') {
         $resultado = $cliente->crearSolicitud($idCliente, $_POST);
         if ($resultado['exito']) {
-            ClienteController::guardarAviso('success',
-                'Solicitud #' . $resultado['id_solicitud'] . ' enviada. La empresa te responderá por aquí.');
+            // En un envio repetido el aviso verde ya lo dejo la primera peticion: solo se redirige
+            if (empty($resultado['duplicada'])) {
+                ClienteController::guardarAviso('success',
+                    'Solicitud #' . $resultado['id_solicitud'] . ' enviada. La empresa te responderá por aquí.');
+            }
             header('Location: solicitudes.php#solicitud-' . $resultado['id_solicitud']);
             exit;
         }
