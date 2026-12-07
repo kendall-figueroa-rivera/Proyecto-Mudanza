@@ -44,6 +44,8 @@ Proyecto-Mudanza/
 ├── app/
 │   ├── controllers/       → lógica de cada módulo (un controlador por actor)
 │   ├── models/            → acceso a datos, un modelo por entidad
+│   ├── services/          → servicios compartidos (Mailer: envío de correos)
+│   ├── libs/PHPMailer/    → librería PHPMailer (la usa el Mailer)
 │   └── views/
 │       ├── auth/          → login, registro, mi cuenta, recuperar contraseña
 │       ├── publico/       → home, directorio, perfil de empresa, contacto
@@ -54,11 +56,16 @@ Proyecto-Mudanza/
 ├── public/assets/
 │   ├── css/               → hojas de estilo (siempre enlazadas, nunca dentro de la página)
 │   └── js/                → scripts (siempre enlazados, nunca dentro de la página)
-├── config/database.php    → conexión a SQL Server (PDO)
+├── config/
+│   ├── database.php       → conexión a SQL Server (PDO)
+│   ├── app.php            → dirección del proyecto (para los enlaces de los correos)
+│   └── mail.example.php   → plantilla de la configuración del correo (se copia como mail.php)
 ├── database/
+│   ├── 00_login_aplicacion.sql → crea el login de SQL Server que usa la aplicación
 │   ├── schema.sql         → creación de las tablas
 │   ├── procedures.sql     → procedimientos almacenados
-│   └── migracion_*.sql    → solo para bases creadas antes de ciertos cambios (ver más abajo)
+│   ├── datos_prueba.sql   → datos de ejemplo y cuentas de prueba
+│   └── migraciones/       → solo para bases creadas antes de ciertos cambios (ver más abajo)
 └── docs/                  → documento IEEE, diagramas y guía del usuario administrador
 ```
 
@@ -111,53 +118,69 @@ Sigue la guía. Al conectarte desde SSMS usa el servidor `.\SQLEXPRESS` con aute
 
 ### 4. Crear la base de datos
 
-En SSMS (*Archivo → Abrir → Archivo*), ejecuta **en este orden y una sola vez cada uno**:
+En SSMS, conectado con **autenticación de Windows** (*Archivo → Abrir → Archivo*), ejecuta **en este orden y
+una sola vez cada uno**. No debe aparecer ningún mensaje de error:
 
-1. `database/schema.sql`
-2. `database/procedures.sql`
+1. `database/00_login_aplicacion.sql`: antes de ejecutarlo, cambia `CAMBIAR_CLAVE` en la línea `@clave` por la
+   misma contraseña que tiene `$password` en `config/database.php` (hoy es `Mudanzas.2026!`).
+2. `database/schema.sql`
+3. `database/procedures.sql`
+4. `database/datos_prueba.sql`
 
-Debe quedar la base `plataforma_mudanzas` con 13 tablas y sus procedimientos almacenados. Para empezar de
-cero: clic derecho sobre la base → *Eliminar* (marca *Cerrar conexiones existentes*) y repite los dos scripts.
+Antes, activa la **autenticación mixta** en SQL Server: clic derecho sobre el servidor → *Propiedades* →
+*Seguridad* → *Modo de autenticación de SQL Server y Windows*, y reinicia el servicio **SQL Server
+(SQLEXPRESS)** desde `services.msc`.
 
-> **Si creaste tu base antes de que existieran las columnas `flota.activo` y `flota.id_tarifa`**, ejecuta además,
-> una sola vez, `database/migracion_flota_activo.sql` y `database/migracion_flota_ruta.sql`.
-> Una base nueva creada con el `schema.sql` actual no los necesita.
+Debe quedar la base `plataforma_mudanzas` con 13 tablas, 12 procedimientos almacenados y datos de ejemplo.
 
-### 5. Crear el usuario de SQL Server que usa la aplicación
+- **Para empezar de cero:** clic derecho sobre la base → *Eliminar* (marca *Cerrar conexiones existentes*) y repite los
+  pasos 2 a 4. `schema.sql` solo se puede ejecutar una vez sobre una base vacía.
+- `datos_prueba.sql` sí se puede repetir: **borra los datos de las tablas de la aplicación** (menos `roles`) y los
+  vuelve a cargar. Ojo: también se llevaría cualquier cuenta que hayas creado a mano.
 
-PHP se conecta con un usuario de SQL Server, el mismo para todo el grupo. En una consulta nueva de SSMS:
+> **Si tu base se creó con una versión anterior de los scripts**, ejecuta además, una sola vez y en orden, los
+> archivos de `database/migraciones/` (01 a 05). Una base nueva creada con el `schema.sql` actual no los necesita.
 
-```sql
-IF NOT EXISTS (SELECT 1 FROM sys.server_principals WHERE name = 'administrador')
-    CREATE LOGIN administrador WITH PASSWORD = 'Mudanzas.2026!';
-GO
-USE plataforma_mudanzas;
-GO
-IF NOT EXISTS (SELECT 1 FROM sys.database_principals WHERE name = 'administrador')
-    CREATE USER administrador FOR LOGIN administrador;
-GO
-ALTER ROLE db_owner ADD MEMBER administrador;
-GO
-```
-
-Luego activa la **autenticación mixta**: clic derecho sobre el servidor → *Propiedades* → *Seguridad* →
-*Modo de autenticación de SQL Server y Windows*, y reinicia el servicio **SQL Server (SQLEXPRESS)** desde
-`services.msc`.
-
-### 6. Revisar la conexión
+### 5. Revisar la conexión
 
 `config/database.php` ya apunta a `.\SQLEXPRESS` y a la base `plataforma_mudanzas`. Si el nombre de tu instancia
 es otro, cámbialo solo en tu copia y **no subas ese cambio** al repositorio.
 
-### 7. Crear el usuario administrador de la aplicación
-
-El administrador no se registra desde la página. Los pasos están en [`docs/README.md`](docs/README.md): se
-genera el hash de la contraseña con PHP y se crea la cuenta con `sp_registrar_usuario`.
-La cuenta resultante es `admin@mudaconecta.com`.
-
-### 8. Abrir la aplicación
+### 6. Abrir la aplicación
 
 Con Apache iniciado: <http://localhost/Proyecto-Mudanza/>
+
+> `config/app.php` trae `base_url` como `http://localhost/Proyecto-Mudanza`. Si abres el proyecto en otra
+> dirección (por ejemplo, con otro puerto), cambia ese valor: se usa para armar los enlaces de los correos.
+
+## Cuentas de prueba
+
+`datos_prueba.sql` crea cuentas para ver cada parte de la aplicación. **Todas usan la misma contraseña:
+`Mudanza2026`**.
+
+| Cuenta | Rol | Para qué sirve |
+|---|---|---|
+| `admin@mudaconecta.com` | Administrador | Aprobar y suspender empresas, zonas, usuarios y reseñas |
+| `cliente01@rutas.com`, `cliente02@rutas.com`, `cliente03@rutas.com` | Cliente | Cotizar, solicitar y calificar (con proformas y solicitudes ya cargadas) |
+| `cliente04@rutas.com` | Cliente inactivo | El inicio de sesión la rechaza a propósito |
+| `empresa01@rutas.com` a `empresa05@rutas.com` | Empresa activa | Mudanzas Pura Vida, Transportes El Sol, Fletes Rápidos CR, Mudanzas Volcán y Carga Segura |
+| `empresa06@rutas.com` | Empresa pendiente | Mudanzas Nuevo Rumbo: sirve para mostrar la aprobación del administrador |
+| `empresa07@rutas.com` | Empresa suspendida | Fletes del Pacífico |
+
+> No confundir con la contraseña de SQL Server de `config/database.php` (`Mudanzas.2026!`): esa es del login
+> `administrador` de la base de datos, no de ninguna cuenta de la página.
+
+## Correo (recuperar contraseña y avisos)
+
+Los correos se envían con `app/services/Mailer.php` (PHPMailer) y la cuenta que configures. Para activarlos:
+
+1. Copia `config/mail.example.php` como `config/mail.php` (ese archivo **no se sube** al repositorio).
+2. Escribe en `config/mail.php` el correo de Gmail del proyecto y su **contraseña de aplicación** de 16 letras
+   (requiere la verificación en dos pasos de la cuenta de Google).
+
+Si `config/mail.php` no existe o el envío falla, la aplicación no se cae. En la recuperación de contraseña, y solo
+cuando abres la página desde tu propio equipo, aparece un aviso **"Modo local"** con el enlace, para poder
+probar sin correo. Nunca pongas la contraseña de aplicación en el repositorio ni en el grupo.
 
 ## Flujo de trabajo en Git
 
