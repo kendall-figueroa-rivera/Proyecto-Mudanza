@@ -42,6 +42,17 @@ class Solicitud
         return (int) ($fila['id_solicitud'] ?? 0);
     }
 
+    // Retorna el id de la solicitud que el cliente ya creo con esa proforma, o null si no hay
+    public function obtenerIdPorProforma(int $idCliente, int $idProforma): ?int
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT id_solicitud FROM solicitudes WHERE id_cliente = :cliente AND id_proforma = :proforma"
+        );
+        $stmt->execute([':cliente' => $idCliente, ':proforma' => $idProforma]);
+        $id = $stmt->fetchColumn();
+        return $id !== false ? (int) $id : null;
+    }
+
     // Retorna los datos para avisar por correo a la empresa de una solicitud nueva, o null
     public function obtenerParaCorreoEmpresa(int $idSolicitud): ?array
     {

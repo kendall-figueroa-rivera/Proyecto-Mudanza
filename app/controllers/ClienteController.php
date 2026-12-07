@@ -200,6 +200,16 @@ class ClienteController
         return $this->empresaModel->listarActivas();
     }
 
+    // Retorna las rutas con tarifa activa agrupadas por empresa: [id_empresa => [[origen, destino], ...]]
+    public function listarRutasPorEmpresa(): array
+    {
+        $rutas = [];
+        foreach ($this->empresaModel->listarRutasActivas() as $r) {
+            $rutas[(int) $r['id_empresa']][] = [(int) $r['id_zona_origen'], (int) $r['id_zona_destino']];
+        }
+        return $rutas;
+    }
+
     /* =========================================================
      *  RF-11 / RF-12 / RF-13: proformas
      * ========================================================= */
@@ -297,6 +307,14 @@ class ClienteController
             return ['exito' => false, 'errores' => $errores];
         }
 
+        // Si la proforma ya se convirtio en solicitud de este cliente (doble clic o reenvio
+        // del formulario), no es un error: se retorna la que ya existe
+        $idProforma = (int) $datos['id_proforma'];
+        $existente  = $this->solicitudModel->obtenerIdPorProforma($idCliente, $idProforma);
+        if ($existente !== null) {
+            return ['exito' => true, 'id_solicitud' => $existente, 'duplicada' => true];
+        }
+
         $this->marcarProformasVencidas($idCliente);
         $descripcion = trim($datos['descripcion'] ?? '');
 
@@ -310,6 +328,11 @@ class ClienteController
                 $descripcion !== '' ? $descripcion : null
             );
         } catch (PDOException $e) {
+            // Las dos peticiones pudieron llegar casi juntas: si la otra ya la creo, se usa esa
+            $existente = $this->solicitudModel->obtenerIdPorProforma($idCliente, $idProforma);
+            if ($existente !== null) {
+                return ['exito' => true, 'id_solicitud' => $existente, 'duplicada' => true];
+            }
             return ['exito' => false, 'errores' => [$this->mensajeAmigable($e)]];
         }
 

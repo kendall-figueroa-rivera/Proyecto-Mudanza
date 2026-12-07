@@ -305,4 +305,21 @@ class Empresa
              ORDER BY nombre_comercial"
         )->fetchAll(PDO::FETCH_ASSOC);
     }
+
+    // Retorna las rutas (origen y destino) con tarifa activa de las empresas activas,
+    // solo entre zonas que la empresa cubre, que son las que sp_generar_proforma acepta
+    public function listarRutasActivas(): array
+    {
+        return $this->pdo->query(
+            "SELECT t.id_empresa, t.id_zona_origen, t.id_zona_destino
+             FROM tarifas t
+             INNER JOIN empresas e ON e.id_empresa = t.id_empresa
+             WHERE t.activo = 1
+               AND e.estado = 'activa'
+               AND EXISTS (SELECT 1 FROM empresa_zona ez
+                           WHERE ez.id_empresa = t.id_empresa AND ez.id_zona = t.id_zona_origen)
+               AND EXISTS (SELECT 1 FROM empresa_zona ez
+                           WHERE ez.id_empresa = t.id_empresa AND ez.id_zona = t.id_zona_destino)"
+        )->fetchAll(PDO::FETCH_ASSOC);
+    }
 }

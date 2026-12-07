@@ -65,6 +65,7 @@ a { text-decoration-color: var(--mustard); text-underline-offset: 3px; }
   font-size: .95rem;
   padding: 6px 12px;
   border-bottom: 2px solid transparent;
+  white-space: nowrap; /* "Mi panel" no se parte en dos lineas */
 }
 .barra .nav-link:hover { border-bottom-color: var(--line); }
 .barra .nav-link.activo { border-bottom-color: var(--mustard); }
