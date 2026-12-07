@@ -51,6 +51,85 @@ $(function () {
         });
     });
 
+    /* ---------- Cotizar: zonas segun las tarifas de la empresa ---------- */
+
+    const $empresa = $('#id_empresa');
+    const $origen  = $('#zona_origen');
+    const $destino = $('#zona_destino');
+
+    // Copia de todas las zonas tal como las dibujo el servidor (con su provincia)
+    const todasLasZonas = $origen.find('option[value!=""]').map(function () {
+        return {
+            id: parseInt(this.value, 10),
+            nombre: $(this).text(),
+            provincia: $(this).parent('optgroup').attr('label') || ''
+        };
+    }).get();
+
+    // Retorna las rutas [[origen, destino], ...] de la empresa elegida, o null si no hay empresa
+    function rutasDeEmpresa() {
+        const rutas = $empresa.find('option:selected').data('rutas');
+        return $empresa.val() !== '' && Array.isArray(rutas) ? rutas : null;
+    }
+
+    // Vuelve a llenar un select solo con las zonas indicadas, agrupadas por provincia,
+    // y conserva la zona elegida si sigue disponible
+    function llenarZonas($select, ids, textoVacio) {
+        const elegida = parseInt($select.val(), 10);
+        $select.empty().append($('<option>', { value: '', text: textoVacio }));
+
+        let $grupo = null;
+        todasLasZonas.forEach(function (z) {
+            if (ids !== null && ids.indexOf(z.id) === -1) return;
+            if (!$grupo || $grupo.attr('label') !== z.provincia) {
+                $grupo = $('<optgroup>', { label: z.provincia }).appendTo($select);
+            }
+            $grupo.append($('<option>', { value: z.id, text: z.nombre }));
+        });
+
+        const disponible = ids === null || ids.indexOf(elegida) !== -1;
+        $select.val(disponible && elegida ? String(elegida) : '');
+        $select.prop('disabled', ids !== null && ids.length === 0);
+    }
+
+    // Destino: solo los destinos de la empresa para el origen elegido
+    function actualizarDestino() {
+        const rutas = rutasDeEmpresa();
+        if (rutas === null) {
+            llenarZonas($destino, null, 'Elige una zona');
+            return;
+        }
+        const origen = parseInt($origen.val(), 10);
+        if (!origen) {
+            llenarZonas($destino, [], 'Elige primero el origen');
+            return;
+        }
+        const destinos = rutas.filter(function (r) { return r[0] === origen; })
+                              .map(function (r) { return r[1]; });
+        llenarZonas($destino, destinos, 'Elige una zona');
+    }
+
+    // Origen: solo los origenes de las tarifas activas de la empresa
+    function actualizarOrigen() {
+        const rutas = rutasDeEmpresa();
+        if (rutas === null) {
+            llenarZonas($origen, null, 'Elige una zona');
+        } else if (rutas.length === 0) {
+            llenarZonas($origen, [], 'Esta empresa no tiene rutas con tarifa');
+        } else {
+            const origenes = rutas.map(function (r) { return r[0]; })
+                                  .filter(function (id, i, lista) { return lista.indexOf(id) === i; });
+            llenarZonas($origen, origenes, 'Elige una zona');
+        }
+        actualizarDestino();
+    }
+
+    if ($('#formProforma').length) {
+        $empresa.on('change', actualizarOrigen);
+        $origen.on('change', actualizarDestino);
+        actualizarOrigen(); // al cargar, respeta la empresa y zonas que vienen en la URL
+    }
+
     // Valida el formulario de proforma: empresa, origen y destino obligatorios
     $('#formProforma').on('submit', function (e) {
         let valido = true;

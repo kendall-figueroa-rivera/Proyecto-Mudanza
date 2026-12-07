@@ -200,6 +200,16 @@ class ClienteController
         return $this->empresaModel->listarActivas();
     }
 
+    // Retorna las rutas con tarifa activa agrupadas por empresa: [id_empresa => [[origen, destino], ...]]
+    public function listarRutasPorEmpresa(): array
+    {
+        $rutas = [];
+        foreach ($this->empresaModel->listarRutasActivas() as $r) {
+            $rutas[(int) $r['id_empresa']][] = [(int) $r['id_zona_origen'], (int) $r['id_zona_destino']];
+        }
+        return $rutas;
+    }
+
     /* =========================================================
      *  RF-11 / RF-12 / RF-13: proformas
      * ========================================================= */

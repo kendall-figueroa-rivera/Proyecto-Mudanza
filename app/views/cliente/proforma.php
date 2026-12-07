@@ -7,6 +7,8 @@
  *              Sin parametros muestra el formulario (empresa, zona de origen y
  *              destino); con ?id=N muestra el detalle de una proforma del cliente.
  *              Acepta ?empresa=N para dejar la empresa preseleccionada.
+ *              Cada empresa lleva sus rutas con tarifa activa en data-rutas; cliente.js
+ *              deja en Desde/Hacia solo esas zonas y filtra el destino por el origen.
  */
 
 session_start();
@@ -38,6 +40,7 @@ $aviso      = ClienteController::tomarAviso();
 // Datos para el formulario (solo cuando no se muestra un detalle)
 if (!$proforma) {
     $empresas = $cliente->listarEmpresasActivas();
+    $rutas    = $cliente->listarRutasPorEmpresa();
     $zonas    = $cliente->listarZonas();
     $zonasPorProvincia = [];
     foreach ($zonas as $z) {
@@ -148,7 +151,8 @@ $paginaActual = 'proforma';
               <select class="form-select" id="id_empresa" name="id_empresa" required>
                 <option value="">Elige una empresa</option>
                 <?php foreach ($empresas as $emp): ?>
-                  <option value="<?= (int) $emp['id_empresa'] ?>" <?= (int) $emp['id_empresa'] === $empresaElegida ? 'selected' : '' ?>>
+                  <option value="<?= (int) $emp['id_empresa'] ?>" <?= (int) $emp['id_empresa'] === $empresaElegida ? 'selected' : '' ?>
+                          data-rutas="<?= h(json_encode($rutas[(int) $emp['id_empresa']] ?? [])) ?>">
                     <?= h($emp['nombre_comercial']) ?>
                   </option>
                 <?php endforeach; ?>
